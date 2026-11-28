@@ -52,6 +52,8 @@ Rating shortcuts must not act in text inputs. Undo must restore the correct file
 
 ## Engineering and evidence
 
+The owner uses the Dock entry for daily testing. After verifying product changes, update the local Mac’s existing /Applications/Grove.app with the daily bundle identity, preserve the catalog and a rollback copy, and verify the installed build through the Dock target. Public releases and remote installations require separate authorization.
+
 On 2026-11-14 the owner explicitly moved all subsequent app acceptance and experiments to this local Mac. This supersedes the 2026-11-08 Air-default testing preference and the older control-node runtime restriction. Use existing local project tools and isolated generated or appropriately licensed test data; do not silently install tools or change global/system/privacy settings. Air is no longer the default and requires a new explicit remote task authorization. Historical Air results remain evidence only for their recorded host and candidate; they do not establish local acceptance.
 
 The owner's question about personally using their photo library is not authorization for the agent to inspect that library or modify real media. Existing data-safety boundaries remain in force. Do not start another Codex session or agent, or infer publication authorization from the testing-host change.
