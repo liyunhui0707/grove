@@ -44,6 +44,14 @@ const status = (s: string) =>
     partial: '部分完成，请检查结果',
   })[s] ?? s;
 
+const dateSourceLabels: Record<string, string> = {
+  exif: 'EXIF 拍摄日期',
+  manual: '手动备用日期',
+  override: '手动修正日期',
+  omitted: '已隐藏日期',
+  missing: '无拍摄日期',
+};
+
 export function WatermarkDialog({
   folder,
   assets,
@@ -80,6 +88,11 @@ export function WatermarkDialog({
   const panel = useRef<HTMLElement>(null);
   const preparation = usePreparation(bridge.cancelExport);
   const asset = selection[index];
+  const dateOverride = options.dateOverrides?.[asset?.id];
+  const [captureDate, setCaptureDate] = useState({ id: '', date: '' });
+  const shownDate =
+    dateOverride ??
+    ((captureDate.id === asset?.id && captureDate.date) || options.fallbackDate || '');
   const cityOverride = options.cityOverrides?.[asset?.id];
   const [automaticCity, setAutomaticCity] = useState({ id: '', name: '' });
   const city = cityOverride ?? (automaticCity.id === asset?.id ? automaticCity.name : '');
@@ -167,6 +180,11 @@ export function WatermarkDialog({
         .then((result) => {
           if (stale) return;
           setPreview(result);
+          if (options.dateOverrides?.[asset.id] === undefined)
+            setCaptureDate({
+              id: asset.id,
+              date: result.info.source.dateSource === 'exif' ? (result.info.source.date ?? '') : '',
+            });
           if (options.cityOverrides?.[asset.id] === undefined)
             setAutomaticCity({ id: asset.id, name: result.info.source.detectedCity ?? '' });
         })
@@ -358,7 +376,7 @@ export function WatermarkDialog({
                 ) : asset ? (
                   <div className="watermark-illustration">
                     <img src={mediaSource(asset, 1600)} alt="水印布局示意" />
-                    {(options.fallbackDate || city.trim()) && (
+                    {(shownDate || city.trim()) && (
                       <span
                         style={{
                           right: `${options.marginPercent}%`,
@@ -370,7 +388,7 @@ export function WatermarkDialog({
                           textShadow: options.shadow ? '0 1px 3px #0008' : 'none',
                         }}
                       >
-                        {options.fallbackDate} {city.trim()}
+                        {shownDate} {city.trim()}
                       </span>
                     )}
                   </div>
@@ -418,7 +436,7 @@ export function WatermarkDialog({
                 <p className="watermark-caption" aria-live="polite">
                   {native
                     ? preview
-                      ? `${preview.info.source.dateSource === 'exif' ? 'EXIF 拍摄日期' : preview.info.source.dateSource === 'manual' ? '手动备用日期' : '无拍摄日期'} · ${preview.info.source.text || '不叠加文字'} · ${preview.info.source.width} × ${preview.info.source.height}`
+                      ? `${dateSourceLabels[preview.info.source.dateSource]} · ${preview.info.source.text || '不叠加文字'} · ${preview.info.source.width} × ${preview.info.source.height}`
                       : previewError
                     : '浏览器仅布局示意，不读取 EXIF 或生成文件。'}
                 </p>
@@ -488,6 +506,36 @@ export function WatermarkDialog({
                 >
                   恢复自动识别
                 </button>
+              )}
+              {!resuming && (
+                <>
+                  <label>
+                    水印日期 <span>仅当前照片，可修改或清空</span>
+                    <input
+                      aria-label="当前照片水印日期"
+                      type="date"
+                      value={shownDate}
+                      onChange={(e) =>
+                        update({
+                          dateOverrides: { ...options.dateOverrides, [asset.id]: e.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                  {dateOverride !== undefined && (
+                    <button
+                      type="button"
+                      className="button subtle"
+                      onClick={() => {
+                        const dateOverrides = { ...options.dateOverrides };
+                        delete dateOverrides[asset.id];
+                        update({ dateOverrides });
+                      }}
+                    >
+                      恢复自动日期
+                    </button>
+                  )}
+                </>
               )}
               <label>
                 备用日期 <span>可留空，仅用于本批缺少拍摄日期的照片</span>

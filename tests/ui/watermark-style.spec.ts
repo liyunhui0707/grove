@@ -38,6 +38,7 @@ async function mock(
     previewWarning?: string;
     companions?: boolean;
     detectedCity?: string;
+    exifDate?: string;
   } = {},
 ) {
   await page.addInitScript((config) => {
@@ -162,6 +163,8 @@ async function mock(
           if (cmd === 'export_history') return config.history ? [old] : [];
           if (cmd === 'watermark_preview') {
             controls.previews.push(args.options);
+            const override = args.options.dateOverrides?.[asset.id];
+            const date = override ?? config.exifDate ?? args.options.fallbackDate;
             if (config.failPreview) throw Error('current preview unavailable');
             return {
               dataUrl: svg,
@@ -171,11 +174,18 @@ async function mock(
               info: {
                 source: {
                   detectedCity: config.detectedCity,
-                  dateSource: args.options.fallbackDate ? 'manual' : 'missing',
-                  date: args.options.fallbackDate,
-                  text: args.options.fallbackDate
-                    ? `${args.options.fallbackDate} ${args.options.city}`
-                    : '',
+                  dateSource:
+                    override !== undefined
+                      ? override
+                        ? 'override'
+                        : 'omitted'
+                      : config.exifDate
+                        ? 'exif'
+                        : date
+                          ? 'manual'
+                          : 'missing',
+                  date: date || null,
+                  text: [date, args.options.city].filter(Boolean).join(' '),
                   width: 4032,
                   height: 3024,
                   warning: config.previewWarning ?? null,
@@ -518,4 +528,26 @@ test('a blank fallback date permits choosing a destination and confirming export
   await dialog.getByRole('button', { name: '选择导出位置' }).click();
   await expect(dialog.getByRole('button', { name: '生成水印照片' })).toBeEnabled();
   expect(await page.evaluate(() => (window as any).__wm.plans.at(-1).fallbackDate)).toBeNull();
+});
+
+test('a detected capture date can be corrected, hidden and restored independently of the fallback', async ({
+  page,
+}) => {
+  await mock(page, { exifDate: '2024-11-12' });
+  const dialog = await open(page);
+  const date = dialog.getByLabel('当前照片水印日期');
+  await expect(date).toHaveValue('2024-11-12');
+  await dialog.getByLabel('备用日期').fill('2026-11-28');
+  await date.fill('2024-11-13');
+  await expect(dialog).toContainText('手动修正日期 · 2024-11-13');
+  await dialog.getByRole('button', { name: '选择导出位置' }).click();
+  expect(await page.evaluate(() => (window as any).__wm.plans.at(-1).dateOverrides)).toEqual({
+    'generated-one': '2024-11-13',
+  });
+  await date.fill('');
+  await expect(dialog).toContainText('已隐藏日期 · 不叠加文字');
+  await expect(dialog.getByRole('button', { name: '生成水印照片' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '恢复自动日期' }).click();
+  await expect(date).toHaveValue('2024-11-12');
+  await expect(dialog).toContainText('EXIF 拍摄日期 · 2024-11-12');
 });

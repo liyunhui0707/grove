@@ -410,7 +410,12 @@ fn prepare_kind(
     review.check()?;
     let job = Job {
         // Older apps must reject plans whose output contract they cannot honor.
-        format: if options.as_ref().is_some_and(|o| o.jpeg_only) {
+        format: if options
+            .as_ref()
+            .is_some_and(|o| !o.date_overrides.is_empty())
+        {
+            5
+        } else if options.as_ref().is_some_and(|o| o.jpeg_only) {
             4
         } else if items.iter().any(|i| i.motion.is_some()) {
             3
@@ -596,8 +601,12 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         item.derivative = delta.derivative;
         j.step = delta.step;
     }
-    if ![1, 2, 3, 4].contains(&j.format)
-        || (j.format == 4) != j.watermark.as_ref().is_some_and(|o| o.jpeg_only)
+    if !(1..=5).contains(&j.format)
+        || (j.format == 5)
+            != j.watermark
+                .as_ref()
+                .is_some_and(|o| !o.date_overrides.is_empty())
+        || (j.format < 5 && (j.format == 4) != j.watermark.as_ref().is_some_and(|o| o.jpeg_only))
         || (j.format == 3) != j.items.iter().any(|i| i.motion.is_some())
         || (j.format == 3 && j.watermark.is_some())
         || j.id != id
@@ -641,15 +650,26 @@ fn load(data: &Path, id: &str) -> Result<Job> {
             return Err("导出条目无效".into());
         }
         if j.watermark.is_some()
-            && i.info
-                .as_ref()
-                .is_none_or(|info| match info.date.as_deref() {
+            && i.info.as_ref().is_none_or(|info| {
+                if let Some(date) = j
+                    .watermark
+                    .as_ref()
+                    .and_then(|o| o.date_overrides.get(&i.id))
+                {
+                    return if date.is_empty() {
+                        info.date.is_some() || info.date_source != "omitted"
+                    } else {
+                        info.date.as_ref() != Some(date) || info.date_source != "override"
+                    };
+                }
+                match info.date.as_deref() {
                     Some(date) => {
                         !watermark::valid_date(date)
                             || !matches!(info.date_source.as_str(), "exif" | "manual")
                     }
                     None => info.date_source != "missing",
-                })
+                }
+            })
         {
             return Err("水印清单日期无效".into());
         }
@@ -877,7 +897,7 @@ pub fn run(
                     cancel,
                 )?;
             }
-            if p.job.format != 4 {
+            if !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
                 dir.publish(
                     &format!("{}.xmp", i.output),
                     i.xml.as_bytes(),
@@ -917,7 +937,7 @@ pub fn run(
         "partial"
     }
     .into();
-    if p.job.status == "completed" && p.job.format != 4 {
+    if p.job.status == "completed" && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
         let current_brand = p.job.directory.starts_with("Grove-");
         let mut portable = serde_json::json!({"app":if current_brand {"Grove"} else {"Moment Grove"},"format":1,"files":p.job.items.iter().map(|i|serde_json::json!({"sourceRelative":i.relative,"name":i.output,"rating":i.rating,"bytes":i.derivative.as_ref().map(|d|d.bytes).unwrap_or(i.bytes),"sha256":i.derivative.as_ref().map(|d|d.sha256.as_str()).unwrap_or(&i.sha256),"sidecarSha256":hash_bytes(i.xml.as_bytes())})).collect::<Vec<_>>()});
         if p.job.format == 3 {
@@ -938,6 +958,7 @@ pub fn run(
             // and the private override map out of the shareable manifest.
             let mut style = options.clone();
             style.city_overrides = None;
+            style.date_overrides.clear();
             portable["watermark"] = serde_json::to_value(style).map_err(|e| e.to_string())?;
             portable["rendered"] = serde_json::to_value(
                 p.job

@@ -1430,13 +1430,28 @@ fn mixed_watermark_batch_resumes_with_optional_dates() {
     };
     let mut selected = vec![Target { id, revision }];
     selected.extend_from_slice(&targets[..2]);
-    for fallback_date in [None, Some("2025-02-01".to_string())] {
+    for (fallback_date, correction, jpeg_only) in [
+        (None, None, false),
+        (Some("2025-02-01".to_string()), None, false),
+        (Some("2025-02-01".to_string()), Some("2024-02-29"), false),
+        (Some("2025-02-01".to_string()), Some(""), true),
+    ] {
         let opts = crate::watermark::Options {
             fallback_date,
+            jpeg_only,
+            date_overrides: correction
+                .map(|date| (targets[1].id.clone(), date.to_owned()))
+                .into_iter()
+                .collect(),
             ..options.clone()
         };
         let preview = preview_watermark(&catalog, &roots, &selected[0].id, &opts).unwrap();
         assert!(preview.can_export);
+        let dated_preview = preview_watermark(&catalog, &roots, &targets[1].id, &opts).unwrap();
+        assert_eq!(
+            dated_preview.info.source.text,
+            correction.unwrap_or("2026-10-25")
+        );
         let plan =
             prepare_watermark(&catalog, &roots, folder, &selected, &out, &data, &opts).unwrap();
         let cancel = AtomicBool::new(false);
@@ -1456,8 +1471,22 @@ fn mixed_watermark_batch_resumes_with_optional_dates() {
         let resumed = resume(&catalog, &roots, folder, &partial.id, &out, &data).unwrap();
         let done = execute(resumed, &data, &AtomicBool::new(false));
         assert_eq!(done.verified, 3);
+        let destination = Path::new(&done.destination);
+        assert_eq!(destination.join("grove-export.json").exists(), !jpeg_only);
+        if !jpeg_only {
+            let manifest = fs::read_to_string(destination.join("grove-export.json")).unwrap();
+            assert!(!manifest.contains("dateOverrides"));
+        }
+        assert_eq!(
+            fs::read_dir(destination).unwrap().count(),
+            if jpeg_only { 3 } else { 7 }
+        );
         let expected = if opts.fallback_date.is_some() {
-            ["2025-02-01", "2025-02-01 温州", "2026-10-25"]
+            [
+                "2025-02-01",
+                "2025-02-01 温州",
+                correction.unwrap_or("2026-10-25"),
+            ]
         } else {
             ["", "温州", "2026-10-25"]
         };

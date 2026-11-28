@@ -1,5 +1,9 @@
 # 当前状态
 
+## 本地试用 · 修正单张水印日期（2026-11-28）
+
+本批可逐张修改日期、清空或恢复自动日期。显式清空也会跳过本批备用日期。修改后的日期用于预览、导出及历史任务恢复。使用生成的照片验证两种输出模式及混合日期来源；本机运行 `npm run test:rust -- --offline`（153 项通过、25 项忽略）、水印面板 Playwright（17 项通过）、`npm test`（20 项通过）及 `npm run build`。
+
 ## 当前交付 · Grove 0.14.0 技术预发布（2026-11-26）
 
 公开标签 v0.14.0 对应干净源码 `2300627`。本机运行 `npm run build`、`npm test`（20 项）、`npm run test:rust -- --offline`（153 项通过，25 项忽略）、`npm run check:rust`、`npm run test:delivery`（15 项）、`npm run test:ui`（111 项）及 `npm run test:website`（6 项）。

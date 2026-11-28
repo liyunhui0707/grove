@@ -91,6 +91,7 @@ export type ExportRow = {
 };
 export type WatermarkOptions = {
   city: string;
+  dateOverrides?: Record<string, string>;
   cityOverrides?: Record<string, string>;
   jpegOnly?: boolean;
   fallbackDate: string | null;

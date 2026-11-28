@@ -14,6 +14,11 @@ pub struct Options {
     // Absent in existing jobs, where city is the fixed caption for the batch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub city_overrides: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub date_overrides: std::collections::BTreeMap<String, String>,
+    // Resolved by for_photo; an empty override omits the date even with a batch fallback.
+    #[serde(skip)]
+    pub photo_date: Option<String>,
     pub fallback_date: Option<String>,
     pub font: String,
     pub size_percent: f64,
@@ -35,6 +40,8 @@ impl Default for Options {
             city: String::new(),
             jpeg_only: false,
             city_overrides: None,
+            date_overrides: Default::default(),
+            photo_date: None,
             fallback_date: None,
             font: "sans".into(),
             size_percent: 2.0,
@@ -56,6 +63,7 @@ fn valid_city(city: &str) -> bool {
 impl Options {
     pub fn for_photo(&self, id: &str) -> Self {
         let mut o = self.clone();
+        o.photo_date = std::mem::take(&mut o.date_overrides).remove(id);
         if let Some(overrides) = o.city_overrides.take() {
             if let Some(city) = overrides.get(id) {
                 o.city = city.clone();
@@ -97,6 +105,13 @@ impl Options {
             || !o.color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
         {
             return Err("水印颜色无效".into());
+        }
+        if o.date_overrides
+            .values()
+            .chain(o.photo_date.iter())
+            .any(|s| !s.is_empty() && !valid_date(s))
+        {
+            return Err("单张水印日期必须留空或填写有效的 YYYY-MM-DD".into());
         }
         o.fallback_date = o.fallback_date.filter(|s| !s.is_empty());
         if o.fallback_date.as_deref().is_some_and(|s| !valid_date(s)) {
@@ -244,9 +259,11 @@ pub fn caption(
     {
         return Err("首版水印限2400万像素、最长边12000px".into());
     }
-    let (date, date_source) = match date {
-        Some(d) => (Some(d), "exif"),
-        None => (
+    let (date, date_source) = match (&o.photo_date, date) {
+        (Some(d), _) if d.is_empty() => (None, "omitted"),
+        (Some(d), _) => (Some(d.clone()), "override"),
+        (None, Some(d)) => (Some(d), "exif"),
+        (None, None) => (
             o.fallback_date.clone(),
             if o.fallback_date.is_some() {
                 "manual"
