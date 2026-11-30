@@ -11,6 +11,7 @@ The public prerelease targets Apple Silicon macOS. Runtime evidence is from macO
 | Transparency | Flattened over white for JPEG previews | Flattened over white for JPEG derivatives |
 | Apple gain-map JPEG/HEIC and tested 10-bit PQ HEIC, macOS 14+ | Explicit system SDR decode, then 8-bit sRGB preview; no HDR display | Independent 8-bit sRGB JPEG; HDR effect is not retained |
 | Other high bit depth / multi-frame input, or HDR on systems without SDR decode | Refused with a specific message | Refused; no silent clipping or unsupported conversion |
+| Independent MOV / MP4 and other indexed video containers (M4V, AVI, MKV, WebM, 3GP) | Native macOS playback and on-demand posters; generated H.264/AAC MP4 and vertical silent HEVC MOV exercised. Playback depends on the local decoder. | Local ratings and verified original-byte copy |
 | Recognized Live Photo markers / same-name video or RAW companions | Static photo review with a resource label; no motion playback | Independent static watermark JPEG allowed with explicit scope; original pair copy only for a unique same-stem JPEG/HEIC + MOV with matching Apple identifiers; group move and Trash blocked |
 
 Previews: 128MiB source limit, at most 64MP / 30,000px per source edge; generated preview bitmap at most 24MP. Grid previews use 480px, regular panes 1600px, one requested detail pane up to 8192px. The detail request may be refused when its pixel budget is exceeded. The backend bounds decode workers to two and queue slots to 24; frontend fetch concurrency is four. Temporary failures offer retry. Reconnect unavailable originals and rescan. Detail failure keeps the screen preview. A display-layer cache decode failure triggers one rebuild. Original-format copy preserves source bytes and follows selection and associated-resource checks independently of preview or watermark eligibility. GIF, TIFF, AVIF, BMP, JPEG XL and camera RAW are skipped. APNG and unverified HDR PNG transfers are refused.
@@ -39,7 +40,7 @@ ImageIO's [explicit SDR decode request](https://developer.apple.com/documentatio
 
 ## 0.4.0 everyday-photo trial
 
-Mixed-folder completion reports counts for skipped video, RAW and unsupported image formats; it does not decode or import those resources. Search and rating filters do not change these whole-folder counts. JPEG listing dimensions follow EXIF orientation. For unnamed thumbnail transfer profiles, the macOS preview uses the full SDR image’s actual profile before drawing into sRGB, keeping the original unchanged. Prior cached previews are rebuilt under a new generation. Personal trial fixtures are never included in this repository, downloads or the website.
+Mixed folders have separate photo and video views. Confirmed Live Photo clips stay with the photo. RAW and unsupported images are counted separately. Search and rating filters do not change these whole-folder counts. JPEG listing dimensions follow EXIF orientation. For unnamed thumbnail transfer profiles, the macOS preview uses the full SDR image’s actual profile before drawing into sRGB, keeping the original unchanged. Prior cached previews are rebuilt under a new generation. Personal trial fixtures are never included in this repository, downloads or the website.
 
 ## 0.7.0 verification and folder boundaries
 
