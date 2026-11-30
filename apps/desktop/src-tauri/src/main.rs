@@ -25,6 +25,7 @@ mod sustainable;
 mod trash;
 #[cfg(all(test, target_os = "macos"))]
 mod trial_workflow;
+mod video;
 mod watermark;
 mod watermark_style;
 mod workspace;
@@ -283,12 +284,22 @@ enum ScanEvent {
     Batch {
         items: Vec<Asset>,
     },
+    Videos {
+        items: Vec<VideoEntry>,
+    },
     Done {
         count: usize,
         warnings: Vec<String>,
         skipped: SkippedMedia,
     },
     Cancelled,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoEntry {
+    #[serde(flatten)]
+    asset: Asset,
+    uncertain_pair: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1149,6 +1160,8 @@ fn scan_directory(
     let mut count = 0;
     let mut batch = Vec::new();
     let mut resource_index = HashMap::new();
+    let mut still_index = HashMap::new();
+    let mut videos = Vec::new();
     let mut warnings = Vec::new();
     let mut skipped = SkippedMedia {
         videos: 0,
@@ -1219,9 +1232,71 @@ fn scan_directory(
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_ascii_lowercase();
+        if video::is_video(path) {
+            let result = (|| -> Result<Option<VideoEntry>> {
+                let parent = path.parent().ok_or("文件路径无效")?;
+                if !still_index.contains_key(parent) {
+                    still_index.insert(parent.to_owned(), video::stills(parent)?);
+                }
+                let pair = video::pairing(path, &still_index[parent]);
+                if pair == video::Pair::Confirmed {
+                    return Ok(None);
+                }
+                let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+                let key = imaging::identity(path)?;
+                let (id, rating, revision) = state
+                    .catalog
+                    .lock()
+                    .map_err(|_| "目录忙碌")?
+                    .scan_occurrence(folder_id, path, &key, None, &mut warnings)?;
+                Ok(Some(VideoEntry {
+                    uncertain_pair: pair == video::Pair::Uncertain,
+                    asset: Asset {
+                        folder_id,
+                        id,
+                        rating,
+                        revision,
+                        format,
+                        name: entry.file_name().to_string_lossy().into_owned(),
+                        relative: path
+                            .strip_prefix(root)
+                            .map_err(|e| e.to_string())?
+                            .to_string_lossy()
+                            .into_owned(),
+                        width: 0,
+                        height: 0,
+                        bytes: meta.len(),
+                        modified: meta
+                            .modified()
+                            .unwrap_or(UNIX_EPOCH)
+                            .duration_since(UNIX_EPOCH)
+                            .unwrap_or_default()
+                            .as_millis() as u64,
+                        captured: None,
+                        companions: Default::default(),
+                    },
+                }))
+            })();
+            match result {
+                Ok(Some(entry)) => videos.push(entry),
+                Ok(None) => skipped.videos += 1,
+                Err(e) => {
+                    if warnings.len() < 8 {
+                        warnings.push(e)
+                    }
+                }
+            }
+            if videos.len() >= 64 {
+                on_event
+                    .send(ScanEvent::Videos {
+                        items: std::mem::take(&mut videos),
+                    })
+                    .map_err(|e| e.to_string())?;
+            }
+            continue;
+        }
         if !["jpg", "jpeg", "png", "webp", "heic", "heif"].contains(&format.as_str()) {
             match format.as_str() {
-                "mp4" | "mov" | "m4v" | "avi" | "mkv" | "webm" | "3gp" => skipped.videos += 1,
                 "dng" | "cr2" | "cr3" | "nef" | "arw" | "raf" | "rw2" | "orf" | "pef" | "srw" => {
                     skipped.raw += 1
                 }
@@ -1334,6 +1409,11 @@ fn scan_directory(
         return Ok(());
     }
     verify_scan_root(state, root, folder_id)?;
+    if !videos.is_empty() {
+        on_event
+            .send(ScanEvent::Videos { items: videos })
+            .map_err(|e| e.to_string())?;
+    }
     if !batch.is_empty() {
         on_event
             .send(ScanEvent::Batch { items: batch })
@@ -1748,6 +1828,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             application_info,
+            video::video_card, video::play_videos, video::reveal_video, video::close_video_player,
             record_startup_stage,
             register_style_exit_guard,
             resolve_style_exit,

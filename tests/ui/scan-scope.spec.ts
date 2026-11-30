@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 
-async function mixedFolder(page: import('@playwright/test').Page, photos: number) {
+async function mixedFolder(page: import('@playwright/test').Page, photos: number, videos = false) {
   await page.addInitScript(
-    ({ photos }) => {
+    ({ photos, videos }) => {
       const items = Array.from({ length: photos }, (_, i) => ({
         id: `scope-${i}`,
         folderId: 1,
@@ -30,7 +30,38 @@ async function mixedFolder(page: import('@playwright/test').Page, photos: number
             if (cmd === 'choose_folder')
               return { id: 1, name: 'Generated mixed folder', demo: false };
             if (cmd === 'cancel_scan' || cmd === 'save_workspace') return;
+            if (cmd === 'video_card') return { seconds: 83, poster: null };
+            if (cmd === 'close_video_player') return;
+            if (cmd === 'export_history') return [];
+            if (cmd === 'set_rating')
+              return {
+                token: 'v1',
+                changes: args.ids.map((id: string) => ({
+                  id,
+                  before: null,
+                  after: args.rating,
+                  revision: 1,
+                })),
+              };
+            if (cmd === 'play_videos') {
+              sessionStorage.setItem('playing', JSON.stringify(args.ids));
+              return;
+            }
             if (cmd === 'scan_folder') {
+              if (videos)
+                args.onEvent.onmessage({
+                  kind: 'videos',
+                  items: [
+                    {
+                      ...items[0],
+                      id: 'video-1',
+                      name: 'trip.mov',
+                      relative: 'Clips/trip.mov',
+                      format: 'mov',
+                      uncertainPair: true,
+                    },
+                  ],
+                });
               if (items.length) args.onEvent.onmessage({ kind: 'batch', items });
               args.onEvent.onmessage({
                 kind: 'done',
@@ -45,7 +76,7 @@ async function mixedFolder(page: import('@playwright/test').Page, photos: number
         },
       });
     },
-    { photos },
+    { photos, videos },
   );
   await page.goto('/');
   await page
@@ -106,4 +137,29 @@ test('compact toolbar fits a narrow gallery while searching and exposes scan det
   await expect(page.getByRole('note', { name: '扫描范围' })).toBeHidden();
   await page.getByText('已跳过 6 个文件', { exact: true }).click();
   await expect(page.getByRole('note', { name: '扫描范围' })).toBeInViewport({ ratio: 1 });
+});
+
+test('video branch, selection, ratings, player and exports stay scoped to videos', async ({
+  page,
+}) => {
+  await mixedFolder(page, 2, true);
+  await page.getByRole('button', { name: /^视频.*1$/ }).click();
+  const library = page.getByRole('region', { name: '视频资料库' });
+  await expect(library.getByText('1:23')).toBeVisible();
+  await library.getByRole('checkbox', { name: 'trip.mov' }).check();
+  await library.getByLabel('给所选视频评分').selectOption('5');
+  await expect(library.getByText('5 星 · 配对待核对')).toBeVisible();
+  await library.getByRole('button', { name: '播放 trip.mov' }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem('playing'))).toBe('["video-1"]');
+  await library.getByRole('button', { name: '导出视频', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '导出视频副本' });
+  await expect(dialog.getByText(/Clips\/trip.mov/)).toBeVisible();
+  await expect(dialog).not.toContainText('sample-');
+  await dialog.getByLabel('关闭导出副本').click();
+  await page.getByRole('button', { name: /返回照片/ }).click();
+  await expect(page.getByRole('heading', { name: '所有照片 2' })).toBeVisible();
+  await page.getByRole('button', { name: /^视频.*1$/ }).click();
+  await expect(library.getByRole('checkbox', { name: 'trip.mov' })).toBeChecked();
+  await page.getByRole('button', { name: 'Clips', exact: true }).click();
+  await expect(library.getByRole('button', { name: '播放 trip.mov' })).toBeVisible();
 });

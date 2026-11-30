@@ -430,7 +430,7 @@ fn licensed_camera_photo_and_sdr_conversions_preserve_sources() {
 }
 
 #[test]
-fn mixed_scan_reports_skipped_media_without_cataloguing_them() {
+fn mixed_scan_catalogues_independent_videos_and_marks_uncertain_pairs() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path().canonicalize().unwrap();
     let source = base.join("sources");
@@ -440,7 +440,7 @@ fn mixed_scan_reports_skipped_media_without_cataloguing_them() {
         .unwrap();
     for name in [
         "clip.MP4",
-        "clip.mov",
+        "photo.mov",
         "photo.DNG",
         "other.AVIF",
         "photo.jpg.xmp",
@@ -460,7 +460,16 @@ fn mixed_scan_reports_skipped_media_without_cataloguing_them() {
     assert_eq!(done["count"], 1);
     assert_eq!(
         done["skipped"],
-        serde_json::json!({"videos":2,"raw":1,"images":1})
+        serde_json::json!({"videos":0,"raw":1,"images":1})
+    );
+    let videos = recorded.iter().find(|e| e["kind"] == "videos").unwrap()["items"]
+        .as_array()
+        .unwrap();
+    assert_eq!(videos.len(), 2);
+    assert!(
+        videos
+            .iter()
+            .any(|e| e["name"] == "photo.mov" && e["uncertainPair"] == true)
     );
     let catalog = s.catalog.lock().unwrap();
     assert_eq!(
@@ -468,7 +477,7 @@ fn mixed_scan_reports_skipped_media_without_cataloguing_them() {
             .db
             .query_row("SELECT count(*) FROM assets", [], |r| r.get::<_, i64>(0))
             .unwrap(),
-        1
+        3
     );
 }
 

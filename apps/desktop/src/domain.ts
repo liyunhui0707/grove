@@ -12,6 +12,7 @@ export interface Asset {
   rating: Rating;
   revision: number;
   format: string;
+  uncertainPair?: boolean;
   companions?: { videos: number; raw: number; livePhoto: boolean };
 }
 export function companionLabel(asset: Asset): string {
@@ -40,6 +41,7 @@ export type Filter = 'all' | 'unreviewed' | 'picks' | 'reject' | '0' | '1' | '2'
 export type Sort = 'name' | 'date' | 'rating';
 export type SkippedMedia = { videos: number; raw: number; images: number };
 export type ScanEvent =
+  | { kind: 'videos'; items: Asset[] }
   | { kind: 'batch'; items: Asset[] }
   | { kind: 'done'; count: number; warnings: string[]; skipped?: SkippedMedia }
   | { kind: 'cancelled' };

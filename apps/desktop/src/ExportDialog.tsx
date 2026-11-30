@@ -31,12 +31,14 @@ export function ExportDialog({
   scope,
   onClose,
   onSwitch,
+  video = false,
 }: {
   folder: Folder;
   assets: Asset[];
   scope: string;
   onClose: () => void;
   onSwitch: () => void;
+  video?: boolean;
 }) {
   // Freeze the exact selection for this dialog. A later filter/scan cannot expand a confirmed batch.
   const [selection] = useState(() => assets.map((a) => ({ ...a })));
@@ -57,7 +59,7 @@ export function ExportDialog({
       void bridge
         .exportHistory(folder.id)
         .then((r) => {
-          if (!stale) setRecent(r.filter((item) => item.kind === 'copy'));
+          if (!stale) setRecent(r.filter((item) => item.kind === (video ? 'video' : 'copy')));
         })
         .catch((e) => {
           if (!stale) setHistoryError(String(e));
@@ -65,7 +67,7 @@ export function ExportDialog({
     return () => {
       stale = true;
     };
-  }, [folder.id]);
+  }, [folder.id, video]);
   useEffect(() => {
     if (panel.current && !panel.current.contains(document.activeElement))
       panel.current.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
@@ -109,12 +111,18 @@ export function ExportDialog({
     try {
       const result = await bridge.confirmExport(report.id, setReport);
       setReport(result);
-      setRecent((await bridge.exportHistory(folder.id)).filter((item) => item.kind === 'copy'));
+      setRecent(
+        (await bridge.exportHistory(folder.id)).filter(
+          (item) => item.kind === (video ? 'video' : 'copy'),
+        ),
+      );
     } catch (e) {
       setError(String(e));
       void bridge
         .exportHistory(folder.id)
-        .then((items) => setRecent(items.filter((item) => item.kind === 'copy')))
+        .then((items) =>
+          setRecent(items.filter((item) => item.kind === (video ? 'video' : 'copy'))),
+        )
         .catch((e) => setHistoryError(String(e)));
     } finally {
       setBusy(false);
@@ -154,7 +162,7 @@ export function ExportDialog({
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-label="导出照片副本"
+        aria-label={video ? '导出视频副本' : '导出照片副本'}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
@@ -184,7 +192,7 @@ export function ExportDialog({
         <div className="dialog-heading">
           <Copy size={22} />
           <div>
-            <h2>导出照片</h2>
+            <h2>{video ? '导出视频' : '导出照片'}</h2>
           </div>
           <button
             className="icon-button"
@@ -195,10 +203,10 @@ export function ExportDialog({
             <X size={18} />
           </button>
         </div>
-        <ExportTabs disabled={busy} onSwitch={onSwitch} />
+        {!video && <ExportTabs disabled={busy} onSwitch={onSwitch} />}
         <p className="dialog-intro">
           {resuming ? '上次导出清单' : scope} · {folder.name} ·{' '}
-          {report?.items.length ?? selection.length} 张照片
+          {report?.items.length ?? selection.length} {video ? '段视频' : '张照片'}
         </p>
         {!resuming && selection.some((asset) => companionLabel(asset)) && (
           <p className="batch-review-note" role="note" aria-label="关联资源保护">
@@ -216,14 +224,18 @@ export function ExportDialog({
         <div className="export-body">
           <div className="backup-scope">
             <ShieldCheck size={17} />
-            <p>复制原格式照片及评分文件，保留原始画质和元数据（含 GPS）。原件不变。</p>
+            <p>
+              {video
+                ? '按原格式复制录像，逐文件核对大小与 SHA-256。视频评分保存在本机。'
+                : '复制原格式照片及评分文件，保留原始画质和元数据（含 GPS）。原件不变。'}
+            </p>
           </div>
           {!native && (
             <p className="export-preview-note">
               浏览器预览不复制文件。请在桌面 App 中选择导出位置。
             </p>
           )}
-          {error && <TaskError error={error} title="导出照片未完成" />}
+          {error && <TaskError error={error} title={video ? '导出视频未完成' : '导出照片未完成'} />}
           {report && <DirectoryPath label="导出到" path={report.destination} />}
           <div className="export-summary">
             <strong>
@@ -231,12 +243,14 @@ export function ExportDialog({
                 ? '清单已核对，等待确认'
                 : report
                   ? statusLabel(report.status)
-                  : '这次带走的照片'}
+                  : video
+                    ? '这次带走的视频'
+                    : '这次带走的照片'}
             </strong>
             <span>
               {report && rows.some((r) => r.motionOutput)
                 ? `${rows.length} 张照片 · ${rows.length + rows.filter((r) => r.motionOutput).length} 个媒体文件 · ${rows.length} 个评分 XMP`
-                : `${rows.length} 张`}{' '}
+                : `${rows.length} ${video ? '段' : '张'}`}{' '}
               · {size(report?.bytes ?? selection.reduce((n, a) => n + a.bytes, 0))}
             </span>
           </div>
@@ -255,7 +269,10 @@ export function ExportDialog({
                     )}
                   </span>
                   <div>
-                    <strong>{row.name}</strong>
+                    <strong>
+                      {row.name}
+                      {video && selection[i]?.uncertainPair && ' · 配对待核对'}
+                    </strong>
                     <small>
                       {row.output ? `→ ${row.output}` : size(row.bytes)}
                       {row.motionOutput && ` + ${row.motionOutput}`}
@@ -274,14 +291,16 @@ export function ExportDialog({
                 </div>
               ))
             ) : (
-              <p className="backup-empty">当前没有照片，可从下方继续未完成的导出。</p>
+              <p className="backup-empty">
+                {video ? '当前没有录像' : '当前没有照片'}，可从下方继续未完成的导出。
+              </p>
             )}
           </div>
           {report && report.status !== 'completed' && !prepared && !(busy && !running) && (
             <div className="export-progress" aria-live="polite">
               <progress max={report.items.length} value={report.verified} />
               <span>
-                已核验 {report.verified} / {report.items.length} 张
+                已核验 {report.verified} / {report.items.length} {video ? '段' : '张'}
               </span>
             </div>
           )}
@@ -301,7 +320,7 @@ export function ExportDialog({
                   <div>
                     <strong>{exportHistoryLabel(r.destination, r.kind, r.items.length)}</strong>
                     <small>
-                      {statusLabel(r.status)} · {r.verified}/{r.items.length} 张
+                      {statusLabel(r.status)} · {r.verified}/{r.items.length} {video ? '段' : '张'}
                     </small>
                   </div>
                   {r.status === 'completed' && (

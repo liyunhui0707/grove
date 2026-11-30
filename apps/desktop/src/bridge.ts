@@ -135,7 +135,7 @@ export type ExportReport = {
   verified: number;
   items: ExportRow[];
   message: string | null;
-  kind: 'copy' | 'watermark';
+  kind: 'copy' | 'watermark' | 'video';
   watermark: WatermarkOptions | null;
 };
 export type PreparationProgress = {
@@ -150,6 +150,11 @@ const progressChannel = (onProgress: (p: PreparationProgress) => void) => {
   return channel;
 };
 export const bridge = {
+  videoCard: (id: string) =>
+    invoke<{ seconds: number; poster: string | null }>('video_card', { id }),
+  playVideos: (ids: string[], index: number) => invoke<void>('play_videos', { ids, index }),
+  closeVideo: () => invoke<void>('close_video_player'),
+  revealVideo: (id: string) => invoke<void>('reveal_video', { id }),
   registerStyleExitGuard: (onRequest: (token: number) => void) => {
     const channel = new Channel<number>();
     channel.onmessage = onRequest;

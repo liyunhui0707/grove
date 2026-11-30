@@ -120,7 +120,9 @@ fn report(j: &Job) -> Report {
             .sum(),
         verified: j.items.iter().filter(|i| i.status == "verified").count(),
         message: j.message.clone(),
-        kind: if j.watermark.is_some() {
+        kind: if j.format == 6 {
+            "video"
+        } else if j.watermark.is_some() {
             "watermark"
         } else {
             "copy"
@@ -317,6 +319,7 @@ fn prepare_kind(
     let mut seen = HashSet::new();
     let mut items = Vec::new();
     let mut plan_bytes = 0;
+    let video_job = crate::video::is_video(Path::new(&c.location(&targets[0].id)?.1));
     for (index, t) in targets.iter().enumerate() {
         if !seen.insert(&t.id) {
             return Err("导出选择含重复照片".into());
@@ -328,19 +331,29 @@ fn prepare_kind(
         let path = PathBuf::from(path);
         review.item(&path.strip_prefix(&root).unwrap_or(&path).to_string_lossy())?;
         let source = files::source(&root, &path, &identity)?;
-        if !path.extension().is_some_and(|e| {
-            ["jpg", "jpeg", "png", "webp", "heic", "heif"]
-                .contains(&e.to_string_lossy().to_lowercase().as_str())
-        }) {
+        if crate::video::is_video(&path) != video_job || (video_job && options.is_some()) {
+            return Err("请分别导出照片和视频".into());
+        }
+        if video_job {
+            crate::video::check_export(&path)?;
+        }
+        if !video_job
+            && !path.extension().is_some_and(|e| {
+                ["jpg", "jpeg", "png", "webp", "heic", "heif"]
+                    .contains(&e.to_string_lossy().to_lowercase().as_str())
+            })
+        {
             return Err("此格式暂不支持复制导出".into());
         }
-        let motion = if options.is_none() {
+        let motion = if options.is_none() && !video_job {
             capture_motion(&root, &path, review.cancel)?
         } else {
             None
         };
-        if motion.is_some() && Path::new(&safe_name(index, &path)).extension() != path.extension() {
-            return Err("配对照片文件名过长，无法保留原扩展名".into());
+        if (video_job || motion.is_some())
+            && Path::new(&safe_name(index, &path)).extension() != path.extension()
+        {
+            return Err("文件名过长，无法保留原扩展名".into());
         }
         let (sha256, bytes, info) = if let Some(o) = &options {
             let input = watermark::read_input(source)?;
@@ -355,19 +368,24 @@ fn prepare_kind(
                 r.get::<_, Option<i32>>(0)
             })
             .map_err(|e| e.to_string())?;
-        let captured = sidecar::capture(&root, &path, &identity);
-        if let Some(e) = captured.error {
-            return Err(e);
-        }
-        let xml = xmp::merge(
-            if options.is_some() {
-                None
-            } else {
-                captured.xml.as_deref()
-            },
-            rating,
-        )?;
-        let source_xmp_hash = captured.xml.as_ref().map(|s| hash_bytes(s.as_bytes()));
+        let (xml, source_xmp_hash, source_xmp_target) = if video_job {
+            (String::new(), None, String::new())
+        } else {
+            let captured = sidecar::capture(&root, &path, &identity);
+            if let Some(e) = captured.error {
+                return Err(e);
+            }
+            let xml = xmp::merge(
+                if options.is_some() {
+                    None
+                } else {
+                    captured.xml.as_deref()
+                },
+                rating,
+            )?;
+            let source_xmp_hash = captured.xml.as_ref().map(|s| hash_bytes(s.as_bytes()));
+            (xml, source_xmp_hash, captured.target)
+        };
         let relative = path
             .strip_prefix(&root)
             .map_err(|_| "照片不在授权目录")?
@@ -393,7 +411,7 @@ fn prepare_kind(
             sha256,
             xml,
             source_xmp_hash,
-            source_xmp_target: captured.target,
+            source_xmp_target,
             status: "pending".into(),
             error: None,
             info,
@@ -410,7 +428,9 @@ fn prepare_kind(
     review.check()?;
     let job = Job {
         // Older apps must reject plans whose output contract they cannot honor.
-        format: if options
+        format: if video_job {
+            6
+        } else if options
             .as_ref()
             .is_some_and(|o| !o.date_overrides.is_empty())
         {
@@ -601,7 +621,11 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         item.derivative = delta.derivative;
         j.step = delta.step;
     }
-    if !(1..=5).contains(&j.format)
+    if !(1..=6).contains(&j.format)
+        || j.items
+            .iter()
+            .any(|i| crate::video::is_video(&i.path) != (j.format == 6))
+        || (j.format == 6 && j.watermark.is_some())
         || (j.format == 5)
             != j.watermark
                 .as_ref()
@@ -851,7 +875,9 @@ pub fn run(
             parent.unchanged()?;
             dir.unchanged()?;
             let input = files::source(&p.job.root, &i.path, &i.identity)?;
-            if p.job.watermark.is_none() {
+            if p.job.format == 6 {
+                crate::video::check_export(&i.path)?;
+            } else if p.job.watermark.is_none() {
                 if capture_motion(&p.job.root, &i.path, cancel)? != i.motion {
                     return Err("动态资源已变化，请重新核对导出".into());
                 }
@@ -862,22 +888,25 @@ pub fn run(
                     return Err("配对照片已变化，请重新核对导出".into());
                 }
             }
-            let observation = sidecar::capture(&p.job.root, &i.path, &i.identity);
-            if let Some(e) = observation.error {
-                return Err(e);
-            }
-            if observation.target != i.source_xmp_target
-                || observation.xml.as_ref().map(|s| hash_bytes(s.as_bytes())) != i.source_xmp_hash
-                || xmp::merge(
-                    if p.job.watermark.is_some() {
-                        None
-                    } else {
-                        observation.xml.as_deref()
-                    },
-                    i.rating,
-                )? != i.xml
-            {
-                return Err("源 XMP 已变化，请新建导出".into());
+            if p.job.format != 6 {
+                let observation = sidecar::capture(&p.job.root, &i.path, &i.identity);
+                if let Some(e) = observation.error {
+                    return Err(e);
+                }
+                if observation.target != i.source_xmp_target
+                    || observation.xml.as_ref().map(|s| hash_bytes(s.as_bytes()))
+                        != i.source_xmp_hash
+                    || xmp::merge(
+                        if p.job.watermark.is_some() {
+                            None
+                        } else {
+                            observation.xml.as_deref()
+                        },
+                        i.rating,
+                    )? != i.xml
+                {
+                    return Err("源 XMP 已变化，请新建导出".into());
+                }
             }
             space(
                 &dir,
@@ -897,7 +926,7 @@ pub fn run(
                     cancel,
                 )?;
             }
-            if !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
+            if p.job.format != 6 && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
                 dir.publish(
                     &format!("{}.xmp", i.output),
                     i.xml.as_bytes(),
@@ -937,7 +966,10 @@ pub fn run(
         "partial"
     }
     .into();
-    if p.job.status == "completed" && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
+    if p.job.status == "completed"
+        && p.job.format != 6
+        && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only)
+    {
         let current_brand = p.job.directory.starts_with("Grove-");
         let mut portable = serde_json::json!({"app":if current_brand {"Grove"} else {"Moment Grove"},"format":1,"files":p.job.items.iter().map(|i|serde_json::json!({"sourceRelative":i.relative,"name":i.output,"rating":i.rating,"bytes":i.derivative.as_ref().map(|d|d.bytes).unwrap_or(i.bytes),"sha256":i.derivative.as_ref().map(|d|d.sha256.as_str()).unwrap_or(&i.sha256),"sidecarSha256":hash_bytes(i.xml.as_bytes())})).collect::<Vec<_>>()});
         if p.job.format == 3 {

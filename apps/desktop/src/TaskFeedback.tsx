@@ -91,7 +91,7 @@ export function exportHistoryLabel(path: string, kind: string, count: number) {
     .split(/[\\/]/)
     .at(-1)
     ?.match(/^(?:Grove|Moment-Grove)-(?:Watermark-)?(\d{10})-/)?.[1];
-  return `${kind === 'watermark' ? '水印照片' : '原格式副本'} · ${count} 张${time ? ` · ${new Date(Number(time) * 1000).toLocaleString('zh-CN')}` : ''}`;
+  return `${kind === 'video' ? '视频副本' : kind === 'watermark' ? '水印照片' : '原格式副本'} · ${count} ${kind === 'video' ? '段' : '张'}${time ? ` · ${new Date(Number(time) * 1000).toLocaleString('zh-CN')}` : ''}`;
 }
 
 export function ExportTabs({

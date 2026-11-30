@@ -1220,6 +1220,11 @@ fn identified_pair_round_trip_and_conflicts() {
         );
     };
     make_movie(&movie, &id);
+    assert!(matches!(
+        crate::video::pairing(&movie, &crate::video::stills(source).unwrap()),
+        crate::video::Pair::Confirmed
+    ));
+    assert!(crate::video::check_export(&movie).is_err());
     let asset = c
         .upsert(folder, &still, &imaging::identity(&still).unwrap(), None)
         .unwrap()
@@ -1499,5 +1504,78 @@ fn mixed_watermark_batch_resumes_with_optional_dates() {
                 image::ImageFormat::Jpeg
             );
         }
+    }
+}
+
+#[test]
+fn video_ratings_are_local_and_original_exports_resume_without_photo_sidecars() {
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (mut c, roots, folder, photos) = fixture(&base);
+    let data = base.join("data");
+    let output = base.join("output");
+    let mut videos = Vec::new();
+    for name in ["generated-0.mov", "independent.mp4"] {
+        let path = roots[&folder].join(name);
+        fs::write(&path, name.repeat(100000)).unwrap();
+        let id = c
+            .upsert(folder, &path, &imaging::identity(&path).unwrap(), None)
+            .unwrap()
+            .0;
+        let rating = c.rate(std::slice::from_ref(&id), Some(0)).unwrap();
+        assert_eq!(c.undo(&rating.token).unwrap().changes[0].after, None);
+        let revision = c.rate(std::slice::from_ref(&id), Some(5)).unwrap().changes[0].revision;
+        assert_eq!(
+            c.db.query_row("SELECT count(*) FROM pending_xmp WHERE id=?1", [&id], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        videos.push(Target { id, revision });
+    }
+    assert!(
+        prepare(
+            &c,
+            &roots,
+            folder,
+            &[photos[0].clone(), videos[0].clone()],
+            &output,
+            &data
+        )
+        .is_err()
+    );
+    let plan = prepare(&c, &roots, folder, &videos, &output, &data).unwrap();
+    let stop = AtomicBool::new(false);
+    let first = run(
+        plan,
+        &data,
+        &stop,
+        |r| {
+            if r.verified == 1 {
+                stop.store(true, Ordering::SeqCst)
+            }
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    assert_eq!(first.status, "cancelled");
+    drop(c);
+    let c = Catalog::open(&base.join("catalog.sqlite")).unwrap();
+    let final_report = execute(
+        resume(&c, &roots, folder, &first.id, &output, &data).unwrap(),
+        &data,
+        &AtomicBool::new(false),
+    );
+    assert_eq!(
+        (final_report.kind.as_str(), final_report.verified),
+        ("video", 2)
+    );
+    assert_eq!(fs::read_dir(&final_report.destination).unwrap().count(), 2);
+    for row in final_report.items {
+        assert_eq!(row.rating, Some(5));
+        assert_eq!(
+            fs::read(roots[&folder].join(row.name)).unwrap(),
+            fs::read(Path::new(&final_report.destination).join(row.output)).unwrap()
+        );
     }
 }

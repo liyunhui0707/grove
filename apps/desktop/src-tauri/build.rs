@@ -6,9 +6,13 @@ fn main() {
         println!("cargo:rerun-if-changed={source}");
         cc::Build::new()
             .file(source)
+            .file("src/imaging/video.m")
             .flag("-fobjc-arc")
             .compile("grove_live_pair");
-        println!("cargo:rustc-link-lib=framework=AVFoundation");
+        for framework in ["AVFoundation", "AVKit", "AppKit", "CoreMedia"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+        println!("cargo:rerun-if-changed=src/imaging/video.m");
     }
     tauri_build::build()
 }

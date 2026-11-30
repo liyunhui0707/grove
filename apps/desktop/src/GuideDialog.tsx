@@ -101,7 +101,7 @@ export function GuideDialog({ onClose }: { onClose: () => void }) {
             Apple Silicon macOS；JPEG、8/16 位静态 SDR PNG、WebP、单帧 SDR HEIC/HEIF。预览转为
             sRGB，透明图片使用白底； macOS 14+ 可将已验证的 HDR JPEG/HEIC 解码为 SDR
             预览和水印，不保留 HDR
-            显示效果；其他高位深和多帧照片仍不支持。混合目录会说明未载入的视频、RAW
+            显示效果；其他高位深和多帧照片仍不支持。从同一目录的「视频」页播放录像、评分并导出原格式副本。混合目录会说明未载入的 RAW
             和其他图片数量；这些文件保留原位。失败时可重试或继续查看其他照片。 水印成品为静态
             SDR，限 24MP/32MiB；macOS 14+ 可转换已支持的 HDR 照片。 可复制标识相符的同名 Live Photo
             照片与 MOV。RAW 配对、成组移动及跨卷移动暂不支持。

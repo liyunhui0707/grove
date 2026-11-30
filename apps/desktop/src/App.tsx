@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import { GuideDialog } from './GuideDialog';
 import { ApplicationBadge } from './ApplicationBadge';
 import { ExitSaveGuard } from './ExitSaveGuard';
+import { VideoLibrary } from './VideoLibrary';
+import { Film } from 'lucide-react';
 import { FolderNavigation } from './FolderNavigation';
 import { photosInBranch, restoreReview, type ReviewView } from './workspace';
 import { createWorkspaceWriter } from './workspace-writer';
@@ -583,7 +585,11 @@ export function App() {
   };
   const [folder, setFolder] = useState<Folder | null>(null);
   const [libraryAssets, setAssets] = useState<Asset[]>([]);
+  const [videos, setVideos] = useState<Asset[]>([]);
+  const [videoView, setVideoView] = useState(false);
   const [branch, setBranch] = useState('');
+  const treeAssets = useMemo(() => [...libraryAssets, ...videos], [libraryAssets, videos]);
+  const branchVideos = useMemo(() => photosInBranch(videos, branch), [videos, branch]);
   const assets = useMemo(() => photosInBranch(libraryAssets, branch), [libraryAssets, branch]);
   const [loading, setLoading] = useState(native);
   const [workspaceReady, setWorkspaceReady] = useState(!native);
@@ -741,10 +747,12 @@ export function App() {
       if (!chosen) return;
       await bridge.cancel();
       const generation = ++scanGeneration.current;
-      const requestedBranch = restored?.branch ?? (provided && chosen.id === folder?.id ? branch : '');
+      const requestedBranch =
+        restored?.branch ?? (provided && chosen.id === folder?.id ? branch : '');
       setBranch(requestedBranch);
       setFolder(chosen);
       setAssets([]);
+      setVideos([]);
       setSelected([]);
       setSelectedOnly(false);
       setActive('');
@@ -761,12 +769,17 @@ export function App() {
       setGridOffset(0);
       setGridRestorePosition(null);
       const scanned: Asset[] = [];
+      const scannedVideos: Asset[] = [];
       let scanCompleted = false;
       setScanning(true);
       setScanOutcome(null);
       scanStarted = true;
       await bridge.scan(chosen.id, (event) => {
         if (scanGeneration.current !== generation) return;
+        if (event.kind === 'videos') {
+          scannedVideos.push(...event.items);
+          setVideos((current) => [...current, ...event.items]);
+        }
         if (event.kind === 'batch') {
           scanned.push(...event.items);
           setAssets((current) => [...current, ...event.items]);
@@ -780,8 +793,13 @@ export function App() {
             skipped: event.skipped ?? { videos: 0, raw: 0, images: 0 },
           });
           setScanOutcome('complete');
+          if (!scanned.length && scannedVideos.length) setVideoView(true);
           let scoped = photosInBranch(scanned, requestedBranch);
-          if (requestedBranch && !scoped.length) {
+          if (
+            requestedBranch &&
+            !scoped.length &&
+            !photosInBranch(scannedVideos, requestedBranch).length
+          ) {
             setBranch('');
             scoped = scanned;
           }
@@ -1124,7 +1142,7 @@ export function App() {
   };
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (e.isComposing || isTyping(e.target)) return;
+      if (videoView || e.isComposing || isTyping(e.target)) return;
       if (
         ['Enter', ' '].includes(e.key) &&
         e.target instanceof HTMLElement &&
@@ -1218,6 +1236,11 @@ export function App() {
       document.querySelector('dialog[open]')
     )
       return;
+    if (videoView && !['open', 'rescan', 'help', 'guide', 'backups', 'relink'].includes(command)) {
+      if (!document.querySelector('[role="dialog"]') && ['export', 'undo'].includes(command))
+        window.dispatchEvent(new CustomEvent('grove-video-command', { detail: command }));
+      return;
+    }
     if (command === 'help') {
       setHelp(true);
       return;
@@ -1329,7 +1352,7 @@ export function App() {
       : mode === 'compare' && !detail
         ? '这组比较照片'
         : '当前审片照片';
-  const isGallery = folder && mode === 'grid';
+  const isGallery = !videoView && folder && mode === 'grid';
   const filtered = selectedOnly || Boolean(search) || filter !== 'all';
   const title = selectedOnly
     ? '已选照片'
@@ -1378,8 +1401,19 @@ export function App() {
             />
           </div>
         </div>
-        <div className="sidebar-label">我的照片</div>
-        <nav aria-label="资料库">
+        <div className="sidebar-label">资料库</div>
+        {folder && (
+          <button
+            className={videoView ? 'nav-item active' : 'nav-item'}
+            disabled={saving || loading}
+            onClick={() => setVideoView((v) => !v)}
+          >
+            <Film size={18} />
+            {videoView ? '返回照片' : '视频'}
+            <span>{videoView ? assets.length : branchVideos.length}</span>
+          </button>
+        )}
+        <nav aria-label="资料库" hidden={videoView}>
           <button
             className={filter === 'all' ? 'nav-item active' : 'nav-item'}
             onClick={() => {
@@ -1439,11 +1473,16 @@ export function App() {
           <FolderNavigation
             key={folder.id}
             name={folder.demo ? '山海之间' : folder.name}
-            photos={libraryAssets}
+            photos={treeAssets}
             branch={branch}
             disabled={saving || loading || Boolean(reviewFailure)}
             onChoose={(path) => {
               setBranch(path);
+              if (
+                !photosInBranch(libraryAssets, path).length &&
+                photosInBranch(videos, path).length
+              )
+                setVideoView(true);
               setMode('grid');
               setFilter('all');
               setSearch('');
@@ -1629,75 +1668,79 @@ export function App() {
             </div>
           )}
           <div className="top-actions">
-            <button
-              className="button subtle"
-              aria-label="导出照片副本"
-              ref={exportReturnFocus}
-              disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
-              onClick={() => setExportOpen(true)}
-            >
-              <Copy size={15} />
-              导出
-            </button>
-            <ToolsMenu>
-              <IconButton
-                label="安全整理"
-                buttonRef={moveReturnFocus}
-                onClick={() => setMoveOpen(true)}
-                disabled={loading || scanning || saving || Boolean(reviewFailure)}
-              >
-                <FolderInput size={17} />
-              </IconButton>
-              <IconButton
-                label="日期城市水印"
-                buttonRef={watermarkReturnFocus}
-                onClick={() => setWatermarkOpen(true)}
-                disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
-              >
-                <CalendarDays size={17} />
-              </IconButton>
-              <IconButton
-                label="文件夹移动后重新关联…"
-                buttonRef={relocationReturnFocus}
-                onClick={() => setRelocationOpen(true)}
-                disabled={loading || scanning || saving || Boolean(reviewFailure)}
-              >
-                <Link2 size={17} />
-              </IconButton>
-              <IconButton
-                label="评分同步"
-                buttonRef={syncReturnFocus}
-                onClick={() => setSyncOpen(true)}
-                disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
-              >
-                <FileCheck2 size={17} />
-              </IconButton>
-              <IconButton
-                label="资料库备份"
-                buttonRef={backupReturnFocus}
-                onClick={() => setBackupsOpen(true)}
-                disabled={loading || scanning || saving || Boolean(reviewFailure)}
-              >
-                <Archive size={17} />
-              </IconButton>
-              {previewGroups.size > 0 && (
-                <div className="preview-issue-summary">
-                  <strong>本次浏览发现</strong>
-                  {Array.from(previewGroups, ([reason, ids]) => (
-                    <div key={reason}>
-                      {reason} · {ids.size} 张
+            {!videoView && (
+              <>
+                <button
+                  className="button subtle"
+                  aria-label="导出照片副本"
+                  ref={exportReturnFocus}
+                  disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
+                  onClick={() => setExportOpen(true)}
+                >
+                  <Copy size={15} />
+                  导出
+                </button>
+                <ToolsMenu>
+                  <IconButton
+                    label="安全整理"
+                    buttonRef={moveReturnFocus}
+                    onClick={() => setMoveOpen(true)}
+                    disabled={loading || scanning || saving || Boolean(reviewFailure)}
+                  >
+                    <FolderInput size={17} />
+                  </IconButton>
+                  <IconButton
+                    label="日期城市水印"
+                    buttonRef={watermarkReturnFocus}
+                    onClick={() => setWatermarkOpen(true)}
+                    disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
+                  >
+                    <CalendarDays size={17} />
+                  </IconButton>
+                  <IconButton
+                    label="文件夹移动后重新关联…"
+                    buttonRef={relocationReturnFocus}
+                    onClick={() => setRelocationOpen(true)}
+                    disabled={loading || scanning || saving || Boolean(reviewFailure)}
+                  >
+                    <Link2 size={17} />
+                  </IconButton>
+                  <IconButton
+                    label="评分同步"
+                    buttonRef={syncReturnFocus}
+                    onClick={() => setSyncOpen(true)}
+                    disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
+                  >
+                    <FileCheck2 size={17} />
+                  </IconButton>
+                  <IconButton
+                    label="资料库备份"
+                    buttonRef={backupReturnFocus}
+                    onClick={() => setBackupsOpen(true)}
+                    disabled={loading || scanning || saving || Boolean(reviewFailure)}
+                  >
+                    <Archive size={17} />
+                  </IconButton>
+                  {previewGroups.size > 0 && (
+                    <div className="preview-issue-summary">
+                      <strong>本次浏览发现</strong>
+                      {Array.from(previewGroups, ([reason, ids]) => (
+                        <div key={reason}>
+                          {reason} · {ids.size} 张
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )}
-            </ToolsMenu>
-            <IconButton
-              label="撤销评分"
-              onClick={() => void undo()}
-              disabled={!history.length || saving || scanning || Boolean(reviewFailure)}
-            >
-              <Undo2 size={17} />
-            </IconButton>
+                  )}
+                </ToolsMenu>
+                <IconButton
+                  label="撤销评分"
+                  onClick={() => void undo()}
+                  disabled={!history.length || saving || scanning || Boolean(reviewFailure)}
+                >
+                  <Undo2 size={17} />
+                </IconButton>
+              </>
+            )}
             <button
               className="button subtle open-folder"
               aria-label="打开文件夹"
@@ -1782,7 +1825,19 @@ export function App() {
             ))}
           </details>
         )}
-        {!folder ? (
+        {folder && (
+          <VideoLibrary
+            key={folder.id + ':' + branch}
+            folder={folder}
+            assets={branchVideos}
+            active={videoView}
+            onWriteStart={beginReviewWrite}
+            onWriteEnd={() => setSaving(false)}
+            locked={loading || scanning || saving || Boolean(reviewFailure)}
+            onChanges={(batch) => setVideos((current) => applyChanges(current, batch.changes))}
+          />
+        )}
+        {videoView && folder ? null : !folder ? (
           <section className="welcome">
             <div className="welcome-art" aria-hidden="true">
               <div className="art-card art-one">
@@ -1990,7 +2045,7 @@ export function App() {
                     {scanSummary.skipped.videos &&
                     !scanSummary.skipped.raw &&
                     !scanSummary.skipped.images
-                      ? `已跳过 ${scanSummary.skipped.videos} 个视频`
+                      ? `随照片管理 ${scanSummary.skipped.videos} 个实况片段`
                       : `已跳过 ${Object.values(scanSummary.skipped).reduce((a, b) => a + b, 0)} 个文件`}
                   </summary>
                   <div className="scan-scope" role="note" aria-label="扫描范围">
@@ -2321,6 +2376,7 @@ export function App() {
             setFolder(null);
             setBranch('');
             setAssets([]);
+            setVideos([]);
             setSelected([]);
             setActive('');
             setHistory([]);

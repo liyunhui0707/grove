@@ -375,11 +375,11 @@ impl Catalog {
             }
         }
         for id in &targets {
-            let (before, rev): (Option<i32>, i64) = tx
+            let (before, rev, path): (Option<i32>, i64, String) = tx
                 .query_row(
-                    "SELECT rating,revision FROM assets WHERE id=?1",
+                    "SELECT rating,revision,path FROM assets WHERE id=?1",
                     [id],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
                 .map_err(|e| e.to_string())?;
             tx.execute(
@@ -392,7 +392,9 @@ impl Catalog {
                 params![token, id, before, rating, rev + 1],
             )
             .map_err(|e| e.to_string())?;
-            tx.execute("INSERT INTO pending_xmp VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision",params![id,rev+1]).map_err(|e|e.to_string())?;
+            if !crate::video::is_video(std::path::Path::new(&path)) {
+                tx.execute("INSERT INTO pending_xmp VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision",params![id,rev+1]).map_err(|e|e.to_string())?;
+            }
             changes.push(Change {
                 id: id.clone(),
                 before,
@@ -446,7 +448,12 @@ impl Catalog {
             if changed != 1 {
                 return Err("照片评分已变化，未覆盖新评分".into());
             }
-            tx.execute("INSERT INTO pending_xmp VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision",params![c.id,c.revision+1]).map_err(|e|e.to_string())?;
+            let path: String = tx
+                .query_row("SELECT path FROM assets WHERE id=?1", [&c.id], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if !crate::video::is_video(std::path::Path::new(&path)) {
+                tx.execute("INSERT INTO pending_xmp VALUES (?1,?2) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision",params![c.id,c.revision+1]).map_err(|e|e.to_string())?;
+            }
             // Rebase earlier history for repeated undo, but only for the state just restored.
             tx.execute("UPDATE history SET revision=?1 WHERE rowid=(SELECT rowid FROM history WHERE id=?2 AND token<>?3 ORDER BY rowid DESC LIMIT 1)",params![c.revision+1,c.id,token]).map_err(|e|e.to_string())?;
             restored.push(Change {
