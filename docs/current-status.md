@@ -6,6 +6,8 @@
 
 后续本地构建将欢迎按钮和原生文件选择器改为媒体文件夹。示例目录保留 24 张生成照片，使用 AVFoundation 离线生成四秒 H.264 日出短片；再次打开复用已有文件，旧示例目录也可补齐。运行 npm run build、npm test（20 项）、npm run test:ui（113 项）、npm run test:rust -- --offline（155 项，26 项默认忽略）及 npm run check:rust 通过。
 
+从干净提交 `12aea9f` 执行 `npm run desktop:package -- --prerelease`，核对 DMG、ZIP 内文件与应用签名。保留旧应用与资料库备份后原位更新本机。Dock 指向已安装的 Grove，日常启动记录确认构建 `trial-20261201T092918-58edda9839` 已就绪。在隔离资料目录从欢迎页打开示例，看到可选照片与一段视频，实际打开「山海日出」播放器；通过可见按钮评为五星，聚焦播放器后用数字键改为四星，均核对了数据库。新机首次安装测试使用的是 GitHub 上的 0.16.0，本次示例与文案更新仅安装在本机。
+
 ## Grove 0.16.0 已公开并安装到两台 Mac（2026-12-01）
 
 [GitHub 技术预发布](https://github.com/liyunhui0707/grove/releases/tag/v0.16.0) 来自干净提交 `b553751`。核对 DMG 与 ZIP 的应用签名、每个随包文件和系统动态库；从公开 Release 下载两份归档并核对 SHA-256。官网第 18 版的 DMG 按钮也实际下载了同一文件。安装包、官网源码和散列见[构建记录](build-manifest.json)。
