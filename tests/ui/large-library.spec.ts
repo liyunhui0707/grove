@@ -67,7 +67,7 @@ for (const total of [3000, 10000])
     await page.goto('/');
     await page
       .locator('.welcome')
-      .getByRole('button', { name: '打开照片文件夹', exact: true })
+      .getByRole('button', { name: '打开媒体文件夹', exact: true })
       .click();
     await expect(
       page.getByRole('button', { name: `所有照片 ${total}`, exact: true }),

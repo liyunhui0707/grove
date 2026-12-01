@@ -72,7 +72,7 @@ async function pendingFolder(page: Page) {
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
 }
 

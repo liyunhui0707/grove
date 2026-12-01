@@ -62,3 +62,58 @@ pub fn generate(root: &Path) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(target_os = "macos")]
+pub fn generate_video(root: &Path) -> Result<()> {
+    use std::{ffi::CString, io::ErrorKind, os::unix::ffi::OsStrExt};
+    unsafe extern "C" {
+        fn grove_demo_movie(path: *const std::ffi::c_char) -> bool;
+    }
+
+    let destination = root.join("山海日出.mp4");
+    match fs::symlink_metadata(&destination) {
+        Ok(metadata) if metadata.is_file() => return Ok(()),
+        Ok(_) => return Err("示例短片的位置已被其他项目占用".into()),
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    // Encode off the visible path. Interrupted or concurrent opens cannot publish half a clip.
+    let staging = tempfile::Builder::new()
+        .prefix(".grove-demo-")
+        .tempdir_in(root)
+        .map_err(|error| error.to_string())?;
+    let movie = staging.path().join("sunrise.mp4");
+    let path = CString::new(movie.as_os_str().as_bytes()).map_err(|error| error.to_string())?;
+    if !unsafe { grove_demo_movie(path.as_ptr()) } {
+        return Err("系统未能生成示例短片，请重试".into());
+    }
+    match fs::hard_link(movie, &destination) {
+        Ok(()) => Ok(()),
+        Err(error)
+            if error.kind() == ErrorKind::AlreadyExists
+                && fs::symlink_metadata(&destination).is_ok_and(|m| m.is_file()) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn demo_video_has_its_own_file_and_keeps_its_identity_on_reopen() {
+        let root = tempfile::tempdir().unwrap();
+        generate_video(root.path()).unwrap();
+        let clip = root.path().join("山海日出.mp4");
+        let first = fs::metadata(&clip).unwrap();
+        assert!(first.len() > 1024);
+        assert_eq!(&fs::read(&clip).unwrap()[4..8], b"ftyp");
+        generate_video(root.path()).unwrap();
+        assert_eq!(fs::metadata(&clip).unwrap().ino(), first.ino());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+}

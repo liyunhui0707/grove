@@ -1366,7 +1366,7 @@ export function App() {
       return;
     }
     if (!folder) {
-      toast('请先打开照片文件夹');
+      toast('请先打开媒体文件夹');
       return;
     }
     if (command === 'export') setExportOpen(true);
@@ -1575,7 +1575,7 @@ export function App() {
         <div className="sidebar-label folder-label">
           文件夹
           <IconButton
-            label="打开照片文件夹"
+            label="打开媒体文件夹"
             disabled={!native || loading || saving || Boolean(reviewFailure)}
             onClick={() => void open(false)}
           >
@@ -1974,7 +1974,7 @@ export function App() {
             <span className="eyebrow">A LITTLE SPACE FOR YOUR MEMORIES</span>
             <h1>给回忆，一点留白。</h1>
             <p>
-              轻松浏览，认真挑选。
+              在同一个文件夹里挑选照片和视频。
               <br />
               让每一个值得留下的瞬间，都有自己的位置。
             </p>
@@ -1985,7 +1985,7 @@ export function App() {
                 onClick={() => void open(false)}
               >
                 <FolderOpen size={17} />
-                打开照片文件夹
+                打开媒体文件夹
               </button>
               <button
                 className="button subtle large"

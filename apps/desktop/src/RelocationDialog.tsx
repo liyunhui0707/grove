@@ -204,7 +204,7 @@ export function RelocationDialog({
                 ))
               ) : (
                 <div className="backup-empty">
-                  {busy ? '正在读取目录记录…' : '还没有目录记录。先打开照片文件夹。'}
+                  {busy ? '正在读取目录记录…' : '还没有目录记录。先打开媒体文件夹。'}
                 </div>
               )}
             </div>

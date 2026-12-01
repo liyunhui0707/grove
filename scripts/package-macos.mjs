@@ -158,6 +158,7 @@ function files(dir, prefix = '') {
 }
 for (const [from, to] of [
   ['docs/user-guide.md', '使用说明.md'],
+  ['docs/first-install.pdf', 'first-install.pdf'],
   ['docs/format-support.md', 'format-support.md'],
   ['docs/installation-upgrade.md', 'installation-upgrade.md'],
   ['docs/release-notes.md', 'release-notes.md'],

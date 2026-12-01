@@ -6,6 +6,8 @@
 
 ## 在 Mac 上开始使用
 
+[首次安装图解（单页 PDF）](docs/first-install.pdf)
+
 1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.16.0 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.0/Grove-0.16.0-macOS-arm64.dmg)
 2. 双击 DMG，将 Grove 拖入旁边的 Applications（应用程序）文件夹。从「应用程序」打开 Grove，再推出磁盘映像。
 3. 点「体验示例图库」，或点「打开文件夹」选择一个装有照片或视频的普通文件夹。点「所有照片」或「所有视频」，选一项按 5，即可标出第一件精选。
@@ -49,11 +51,11 @@ Keep the checksum file and the chosen ZIP or DMG in the same folder. Require `OK
 
 Open the DMG and drag **Grove.app** to Applications, or extract the ZIP and copy the app. Quit any older copy before replacing it.
 
-**Signing:** ad-hoc signed, without Developer ID or Apple notarization. macOS may block the first opening. Follow [Apple's instructions for opening software from an unidentified developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) only if you trust the source. No security-disabling commands are required. A browser-download Gatekeeper flow has not been accepted as part of this prerelease.
+**Signing:** ad-hoc signed, without Developer ID or Apple notarization. macOS may block the first opening. Follow [Apple's instructions for opening software from an unidentified developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac) only if you trust the source. No security-disabling commands are required. The Chinese first-install guide shows the actual warning from a fresh installation.
 
-**Native delivery evidence:** exact installed-package, upgrade/rollback and downloaded-asset results are recorded in the [build manifest](docs/build-manifest.json). Tests use generated or attributed inputs, not a promise for every photo library. Browser-quarantine/Gatekeeper first opening remains unaccepted.
+**Native delivery evidence:** exact installed-package, upgrade/rollback and downloaded-asset results are recorded in the [build manifest](docs/build-manifest.json). Tests use generated or attributed inputs, not a promise for every photo library. A subsequent first-install check on macOS 26.6.2 used Chrome, the published DMG and Finder. The owner confirmed opening Grove under Privacy & Security and reached the welcome screen.
 
-**System scope:** arm64 / Apple Silicon; tested on macOS 27.2.1. The bundle declares macOS 12 as its minimum, but other OS versions, Intel Macs, Windows and Linux have not been validated for this release.
+**System scope:** arm64 / Apple Silicon; review and export tested on macOS 27.2.1, with first launch also checked on 26.6.2. The bundle declares macOS 12 as its minimum, but other OS versions, Intel Macs, Windows and Linux have not been validated for this release.
 
 ## First use
 

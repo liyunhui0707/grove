@@ -83,7 +83,7 @@ fn style_exit_menu(app: &tauri::AppHandle) -> tauri::Result<tauri::menu::Menu<ta
                 "File" => {
                     submenu.set_text("文件")?;
                     for (position, (id, text, shortcut)) in [
-                        ("open", "打开照片文件夹…", Some("CmdOrCtrl+O")),
+                        ("open", "打开媒体文件夹…", Some("CmdOrCtrl+O")),
                         ("export", "导出照片…", Some("CmdOrCtrl+E")),
                         ("watermark", "日期城市水印…", Some("CmdOrCtrl+Shift+E")),
                         ("rescan", "重新扫描", Some("CmdOrCtrl+Shift+R")),
@@ -416,11 +416,15 @@ fn grant(state: &AppState, path: PathBuf) -> Result<Folder> {
         .map_err(|_| "目录忙碌")?
         .folder(&path)?;
     let demo = path == state.data.join("demo");
+    #[cfg(target_os = "macos")]
+    if demo {
+        demo::generate_video(&path)?;
+    }
     let identity = imaging::directory_identity(&path)?;
     let name = path
         .file_name()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "照片文件夹".into());
+        .unwrap_or_else(|| "媒体文件夹".into());
     state
         .allowed
         .lock()
@@ -445,7 +449,7 @@ async fn choose_folder(
             .dialog()
             .file()
             .set_parent(&window)
-            .set_title("选择测试照片文件夹（只读浏览）")
+            .set_title("选择媒体文件夹")
             .blocking_pick_folder();
         selected
             .map(|s| {

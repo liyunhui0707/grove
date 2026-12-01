@@ -103,7 +103,7 @@ test('relaunch resumes exact photo and preferences after rating', async ({ page 
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   await page.getByRole('button', { name: '查看 photo-2.jpg', exact: true }).dblclick();
   await page.getByRole('checkbox', { name: '评分后下一张' }).uncheck();
@@ -128,7 +128,7 @@ test('filtered review resumes after active photo no longer matches live filter',
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   await page.getByRole('button', { name: /^未评分/ }).click();
   await page.getByRole('button', { name: '查看 photo-2.jpg', exact: true }).dblclick();
@@ -151,7 +151,7 @@ test('offline folder and missing photo never silently resume another occurrence'
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   await page.getByRole('button', { name: '查看 photo-2.jpg', exact: true }).dblclick();
   await expect.poll(() => savedView(page)).toMatchObject({ mode: 'review', active: 'photo-2' });
@@ -175,7 +175,7 @@ test('workspace write failure is visible and does not claim saved', async ({ pag
   await page.evaluate(() => localStorage.setItem('save-fails', 'true'));
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   await expect(page.getByRole('alert')).toContainText('审片位置');
   await expect(page.getByText('审片位置已保存', { exact: true })).toHaveCount(0);
@@ -191,7 +191,7 @@ test('grid search sort density and theme persist across relaunch', async ({ page
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   await page.getByRole('textbox', { name: '搜索照片' }).fill('photo-');
   await page.getByRole('combobox', { name: '排序方式' }).selectOption('date');
@@ -216,7 +216,7 @@ test('elastic scrolling saves only real positions and resumes at the edge', asyn
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   const grid = page.getByLabel('照片网格');
   await grid.evaluate((el) => {
@@ -247,7 +247,7 @@ test('folder branches share ratings, isolate selection and restore after relaunc
 }) => {
   await workspaceMock(page);
   await page.goto('/');
-  await page.locator('.welcome').getByRole('button', { name: '打开照片文件夹' }).click();
+  await page.locator('.welcome').getByRole('button', { name: '打开媒体文件夹' }).click();
   const folders = page.getByRole('navigation', { name: '文件夹导航' });
   const choose = (name: string) => folders.getByRole('button', { name, exact: true }).click();
   await page.getByRole('button', { name: '选择 photo-5.jpg', exact: true }).click();
@@ -283,7 +283,7 @@ test('long folder names fit the sidebar and the last folder is reachable', async
   await workspaceMock(page, true);
   await page.setViewportSize({ width: 1024, height: 680 });
   await page.goto('/');
-  await page.locator('.welcome').getByRole('button', { name: '打开照片文件夹' }).click();
+  await page.locator('.welcome').getByRole('button', { name: '打开媒体文件夹' }).click();
   const tree = page.getByRole('navigation', { name: '文件夹导航' });
   const last = tree.locator('.folder-link').last();
   await expect(last).toHaveAttribute('title', /测试文件夹-31-/);

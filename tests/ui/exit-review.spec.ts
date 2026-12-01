@@ -125,7 +125,7 @@ async function scene(page: Page) {
   await page.goto('/');
   await page
     .locator('.welcome')
-    .getByRole('button', { name: '打开照片文件夹', exact: true })
+    .getByRole('button', { name: '打开媒体文件夹', exact: true })
     .click();
   await page.getByRole('button', { name: '查看 photo-0.jpg', exact: true }).dblclick();
   await expect.poll(() => savedView(page)).toMatchObject({ mode: 'review', active: 'photo-0' });

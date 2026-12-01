@@ -1,5 +1,11 @@
 # 当前状态
 
+## 首次安装与混合示例图库（2026-12-01）
+
+在一台 Apple 芯片 Mac（macOS 26.6.2、现有登录账户首次使用 Grove）检查了应用和日常资料目录均不存在。普通 Chrome 从 GitHub 下载公开 0.16.0 DMG，保留 com.apple.quarantine，散列与公开清单一致。通过 Finder 安装，用户提供了「未打开“Grove”」实图，在「隐私与安全」确认后看到了日常欢迎页；已核对安装文件的签名、可执行文件摘要、构建号和 frontend_ready。单页[首次安装图解](first-install.pdf)只使用实图中的警告内容。
+
+后续本地构建将欢迎按钮和原生文件选择器改为媒体文件夹。示例目录保留 24 张生成照片，使用 AVFoundation 离线生成四秒 H.264 日出短片；再次打开复用已有文件，旧示例目录也可补齐。运行 npm run build、npm test（20 项）、npm run test:ui（113 项）、npm run test:rust -- --offline（155 项，26 项默认忽略）及 npm run check:rust 通过。
+
 ## Grove 0.16.0 已公开并安装到两台 Mac（2026-12-01）
 
 [GitHub 技术预发布](https://github.com/liyunhui0707/grove/releases/tag/v0.16.0) 来自干净提交 `b553751`。核对 DMG 与 ZIP 的应用签名、每个随包文件和系统动态库；从公开 Release 下载两份归档并核对 SHA-256。官网第 18 版的 DMG 按钮也实际下载了同一文件。安装包、官网源码和散列见[构建记录](build-manifest.json)。

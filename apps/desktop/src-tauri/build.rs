@@ -6,6 +6,7 @@ fn main() {
         println!("cargo:rerun-if-changed={source}");
         cc::Build::new()
             .file(source)
+            .file("src/imaging/demo_video.m")
             .file("src/imaging/video.m")
             .file("src/imaging/video_watermark.m")
             .flag("-fobjc-arc")
@@ -14,6 +15,7 @@ fn main() {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         println!("cargo:rerun-if-changed=src/imaging/video.m");
+        println!("cargo:rerun-if-changed=src/imaging/demo_video.m");
         println!("cargo:rerun-if-changed=src/imaging/video_watermark.m");
     }
     tauri_build::build()
