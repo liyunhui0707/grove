@@ -1,8 +1,20 @@
 # 当前状态
 
-## Grove 0.16.0 技术预发布准备
+## Grove 0.16.0 已公开并安装到两台 Mac（2026-12-01）
 
-沿用 Apple 芯片 Mac 手动安装渠道。GitHub 首页、随包指南与发布说明提供中文 DMG 入口、首次打开步骤和示例图库指引。实际发布与安装证据见本页后续记录。
+[GitHub 技术预发布](https://github.com/liyunhui0707/grove/releases/tag/v0.16.0) 来自干净提交 `b553751`。核对 DMG 与 ZIP 的应用签名、每个随包文件和系统动态库；从公开 Release 下载两份归档并核对 SHA-256。官网第 18 版的 DMG 按钮也实际下载了同一文件。安装包、官网源码和散列见[构建记录](build-manifest.json)。
+
+`npm run desktop:package -- --prerelease` 完成。运行 `npm test`（20 项）、`npm run test:delivery`（15 项）、`npm run test:rust -- --offline`（154 项通过，26 项默认忽略）、`npm run check:rust`、`npm run test:ui`（113 项）及 `npm run test:website`（6 项）。另单独通过 `movie_watermark_preserves_audio_orientation_and_resumes_verified_mp4` 视频水印集成测试。
+
+两台 Apple 芯片 Mac 均为 macOS 27.2.1。保留旧 App 与资料库备份后，分别从 0.15.0 和 0.13.0 原位更新，核对已安装文件、资料库及保存的设置。两台均使用空白应用资料目录启动并正常退出，随后在日常入口确认同一构建界面就绪。本机还在欢迎页打开了示例图库并看到可选择的照片。
+
+### 首次使用审查
+
+GitHub 首页现在有中文 DMG 直链与三步入门，官网、Release 和随包指南给出了一致的安装说明。App 使用系统框架和内置城市数据，无需账号、密钥、开发工具或单独安装 FFmpeg。此版声明 macOS 12 起，较早系统与更多机型仍待实机验收。
+
+包内签名校验通过，但 macOS 对应用的独立执行评估（`spctl --assess --type execute`）返回 rejected。浏览器自动化验证了下载，保存的 DMG 没有下载隔离属性；另一台 Mac 经 SSH 交付。陌生用户通过浏览器下载、在 Finder 打开并按系统提示放行的完整过程仍待验收。受管理设备还可能限制个人放行。
+
+首次使用的其他门槛包括欢迎按钮「打开照片文件夹」也用于视频、示例图库只演示照片、导出格式选择与手动升级要求用户理解的概念较多。优先验收干净账户的首次安装，再考虑一份含短视频的示例库和更贴近两类媒体的欢迎文案。
 
 ## 本机日常版 · 照片与视频统一挑选（2026-12-01）
 
