@@ -2,7 +2,15 @@
 
 给回忆，一点留白。A local-first desktop app for reviewing photos and videos in local folders.
 
-**0.15.0 targets technical trial users on Apple Silicon Macs.** [Website](https://grove.outerepoch3.chatgpt.site) · [Releases](https://github.com/liyunhui0707/grove/releases) The app interface is currently Chinese. It runs locally without an account or a separate Node.js installation.
+**0.16.0 targets technical trial users on Apple Silicon Macs.** [Website](https://grove.outerepoch3.chatgpt.site) · [Releases](https://github.com/liyunhui0707/grove/releases) The app interface is currently Chinese. It runs locally without an account or a separate Node.js installation.
+
+## 在 Mac 上开始使用
+
+1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.16.0 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.0/Grove-0.16.0-macOS-arm64.dmg)
+2. 双击 DMG，将 Grove 拖入旁边的 Applications（应用程序）文件夹。从「应用程序」打开 Grove，再推出磁盘映像。
+3. 点「体验示例图库」，或点「打开文件夹」选择一个装有照片或视频的普通文件夹。点「所有照片」或「所有视频」，选一项按 5，即可标出第一件精选。
+
+无需注册、填写密钥或安装 Node.js、Rust、FFmpeg。这个技术预发布未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认安装包来自本项目的 GitHub Release。如果你信任来源，可在尝试打开后到「系统设置 → 隐私与安全」确认打开 Grove。[Apple 的首次打开说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
 
 ![Illustrative continuous two-photo comparison using generated demo artwork](docs/images/comparison.png)
 
@@ -10,9 +18,9 @@
 
 Expand folders to review one branch at a time. Export selections larger than 100 photos and reopen a folder of completed batches to review the results.
 
-## What you can do in 0.15.0
+## What you can do in 0.16.0
 
-- Browse independent videos by folder, play them with native macOS controls, rate and undo locally, and export verified original-byte copies. Confirmed Live Photo clips stay with the still.
+- Browse independent videos by folder, play them with native macOS controls, rate and undo locally, and export verified original-byte copies or date/city watermark MP4s. Confirmed Live Photo clips stay with the still.
 - Preview static 8/16-bit SDR PNG in sRGB, including grayscale, transparency and Display P3. Detail failures retain the screen preview; discovered preview issues are grouped under library tools.
 - Browse ordinary folders, review photos with keyboard ratings, undo, and compare 2–8 images.
 - Resume the last folder, exact photo and essential review settings after a normal quit. Normal exit waits for in-flight rating/undo and the resulting final checkpoint; failures keep the window open for return or retry without automatically repeating rating operations.
@@ -31,7 +39,7 @@ Expand folders to review one branch at a time. Export selections larger than 100
 
 ## Download and install
 
-Download the exact macOS arm64 ZIP or DMG and `SHA256SUMS.txt` from [0.15.0 test prerelease](https://github.com/liyunhui0707/grove/releases/tag/v0.15.0). Both archives contain the same app, user guide and license notices. Check the archive before opening it:
+Download the exact macOS arm64 ZIP or DMG and `SHA256SUMS.txt` from [0.16.0 test prerelease](https://github.com/liyunhui0707/grove/releases/tag/v0.16.0). Both archives contain the same app, user guide and license notices. Check the archive before opening it:
 
 ```sh
 shasum -a 256 --check --strict --ignore-missing SHA256SUMS.txt

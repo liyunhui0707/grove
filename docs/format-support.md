@@ -1,17 +1,17 @@
-# Photo support in 0.13.0
+# Photo and video support in 0.16.0
 
 The public prerelease targets Apple Silicon macOS. Runtime evidence is from macOS 27.2.1 using generated fixtures and the explicitly attributed samples below, not a complete set of phone/camera models. The audience remains technical trial users.
 
 | Input | Browsing | Watermark export |
 |---|---|---|
-| Static 8-bit JPEG / PNG / WebP | System ImageIO decode; orientation applied once; sRGB previews | Independent sRGB JPEG, subject to the 24MP / 32MiB / 100-photo limits |
+| Static 8-bit JPEG / PNG / WebP | System ImageIO decode; orientation applied once; sRGB previews | Independent sRGB JPEG, subject to the 24MP / 32MiB per-photo limits |
 | Static 16-bit SDR PNG | Gray/RGB, transparency and Display P3 converted to sRGB | Independent JPEG under the same watermark limits |
 | Single-frame 8-bit SDR HEIC/HEIF | System ImageIO; generated SDR HEIC tested | Generated SDR HEIC tested; same limits |
 | Embedded Display P3 SDR | Converted to sRGB for preview; generated sample compared to system ColorSync output | System colour-managed SDR conversion; camera-specific colour fidelity is not comprehensively validated |
 | Transparency | Flattened over white for JPEG previews | Flattened over white for JPEG derivatives |
 | Apple gain-map JPEG/HEIC and tested 10-bit PQ HEIC, macOS 14+ | Explicit system SDR decode, then 8-bit sRGB preview; no HDR display | Independent 8-bit sRGB JPEG; HDR effect is not retained |
 | Other high bit depth / multi-frame input, or HDR on systems without SDR decode | Refused with a specific message | Refused; no silent clipping or unsupported conversion |
-| Independent MOV / MP4 and other indexed video containers (M4V, AVI, MKV, WebM, 3GP) | Native macOS playback and on-demand posters; generated H.264/AAC MP4 and vertical silent HEVC MOV exercised. Playback depends on the local decoder. | Local ratings and verified original-byte copy |
+| Independent MOV / MP4 and other indexed video containers (M4V, AVI, MKV, WebM, 3GP) | Native macOS playback and on-demand posters; generated H.264/AAC MP4 and vertical silent HEVC MOV exercised. Playback depends on the local decoder. | Local ratings, verified original-byte copy and MP4 date/city watermark export for compatible system codecs |
 | Recognized Live Photo markers / same-name video or RAW companions | Static photo review with a resource label; no motion playback | Independent static watermark JPEG allowed with explicit scope; original pair copy only for a unique same-stem JPEG/HEIC + MOV with matching Apple identifiers; group move and Trash blocked |
 
 Previews: 128MiB source limit, at most 64MP / 30,000px per source edge; generated preview bitmap at most 24MP. Grid previews use 480px, regular panes 1600px, one requested detail pane up to 8192px. The detail request may be refused when its pixel budget is exceeded. The backend bounds decode workers to two and queue slots to 24; frontend fetch concurrency is four. Temporary failures offer retry. Reconnect unavailable originals and rescan. Detail failure keeps the screen preview. A display-layer cache decode failure triggers one rebuild. Original-format copy preserves source bytes and follows selection and associated-resource checks independently of preview or watermark eligibility. GIF, TIFF, AVIF, BMP, JPEG XL and camera RAW are skipped. APNG and unverified HDR PNG transfers are refused.
