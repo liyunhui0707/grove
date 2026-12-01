@@ -91,7 +91,7 @@ export function exportHistoryLabel(path: string, kind: string, count: number) {
     .split(/[\\/]/)
     .at(-1)
     ?.match(/^(?:Grove|Moment-Grove)-(?:Watermark-)?(\d{10})-/)?.[1];
-  return `${kind === 'video' ? '视频副本' : kind === 'watermark' ? '水印照片' : '原格式副本'} · ${count} ${kind === 'video' ? '段' : '张'}${time ? ` · ${new Date(Number(time) * 1000).toLocaleString('zh-CN')}` : ''}`;
+  return `${kind === 'videoWatermark' ? '水印视频' : kind === 'video' ? '视频副本' : kind === 'watermark' ? '水印照片' : '原格式副本'} · ${count} ${kind.startsWith('video') ? '段' : '张'}${time ? ` · ${new Date(Number(time) * 1000).toLocaleString('zh-CN')}` : ''}`;
 }
 
 export function ExportTabs({
@@ -142,11 +142,13 @@ export function ExportTabs({
 }
 
 export function ExportCompletion({
+  video = false,
   folderId,
   id,
   count,
   onClose,
 }: {
+  video?: boolean;
   folderId: number;
   id: string;
   count: number;
@@ -157,7 +159,9 @@ export function ExportCompletion({
   return (
     <div className="export-completion">
       <TaskError error={error} title="无法打开导出文件夹" />
-      <span role="status">已导出并核验 {count} 张照片</span>
+      <span role="status">
+        已导出并核验 {count} {video ? '段视频' : '张照片'}
+      </span>
       <button
         className="button subtle"
         disabled={opening}

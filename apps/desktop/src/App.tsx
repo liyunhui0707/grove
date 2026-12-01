@@ -3,8 +3,8 @@ import { listen } from '@tauri-apps/api/event';
 import { GuideDialog } from './GuideDialog';
 import { ApplicationBadge } from './ApplicationBadge';
 import { ExitSaveGuard } from './ExitSaveGuard';
-import { VideoLibrary } from './VideoLibrary';
-import { Film } from 'lucide-react';
+import { VideoCover } from './VideoLibrary';
+
 import { FolderNavigation } from './FolderNavigation';
 import { photosInBranch, restoreReview, type ReviewView } from './workspace';
 import { createWorkspaceWriter } from './workspace-writer';
@@ -36,6 +36,8 @@ import {
   FolderOpen,
   FolderInput,
   FileCheck2,
+  Film,
+  Play,
   Grid2X2,
   ImageOff,
   Keyboard,
@@ -227,6 +229,7 @@ function Thumbnail({ asset }: { asset: Asset }) {
 }
 type GridAnchor = { id: string; top: number; width: number };
 function Gallery({
+  video,
   layoutAnchor,
   assets,
   selected,
@@ -241,6 +244,7 @@ function Gallery({
   onSelect,
   onOpen,
 }: {
+  video: boolean;
   layoutAnchor: RefObject<GridAnchor | null>;
   assets: Asset[];
   selected: string[];
@@ -355,7 +359,7 @@ function Gallery({
         // WebKit exposes positions outside the scroll range during elastic scrolling.
         onOffset(Math.max(0, Math.min(grid.scrollTop, grid.scrollHeight - grid.clientHeight)));
       }}
-      aria-label="照片网格"
+      aria-label={video ? '视频网格' : '照片网格'}
     >
       <div style={{ height: totalSize, position: 'relative' }}>
         {virtual.getVirtualItems().map((row) => (
@@ -385,11 +389,20 @@ function Gallery({
                     }
                   }}
                 >
-                  <Thumbnail asset={asset} />
+                  {video ? <VideoCover asset={asset} /> : <Thumbnail asset={asset} />}
                   {asset.format === 'heic' || asset.format === 'heif' ? (
                     <span className="format-tag">HEIC</span>
                   ) : null}
                 </button>
+                {video && (
+                  <button
+                    className="clip-play"
+                    aria-label={'播放 ' + asset.name}
+                    onClick={() => onOpen(asset.id)}
+                  >
+                    <Play size={14} />
+                  </button>
+                )}
                 <button
                   className="select-photo"
                   aria-label={`选择 ${asset.name}`}
@@ -402,7 +415,10 @@ function Gallery({
                   {selected.includes(asset.id) && <Check size={13} />}
                 </button>
                 <div className="photo-caption">
-                  <span title={asset.relative}>{asset.name}</span>
+                  <span title={asset.relative}>
+                    {asset.name}
+                    {asset.uncertainPair && ' · 配对待核对'}
+                  </span>
                   <RatingBadge value={asset.rating} />
                 </div>
               </article>
@@ -590,7 +606,23 @@ export function App() {
   const [branch, setBranch] = useState('');
   const treeAssets = useMemo(() => [...libraryAssets, ...videos], [libraryAssets, videos]);
   const branchVideos = useMemo(() => photosInBranch(videos, branch), [videos, branch]);
-  const assets = useMemo(() => photosInBranch(libraryAssets, branch), [libraryAssets, branch]);
+  const branchPhotos = useMemo(
+    () => photosInBranch(libraryAssets, branch),
+    [libraryAssets, branch],
+  );
+  const assets = videoView ? branchVideos : branchPhotos;
+  const medium = videoView ? '视频' : '照片';
+  const unit = videoView ? '段' : '张';
+  const playerSession = useRef('');
+  useEffect(
+    () => () => {
+      playerSession.current = '';
+      if (native) void bridge.closeVideo().catch(() => {});
+    },
+    [folder?.id, branch, videoView],
+  );
+  const otherSelection = useRef<string[]>([]);
+  const otherHistory = useRef<History[]>([]);
   const [loading, setLoading] = useState(native);
   const [workspaceReady, setWorkspaceReady] = useState(!native);
   const [workspaceError, setWorkspaceError] = useState('');
@@ -688,6 +720,15 @@ export function App() {
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
     };
   }, [help]);
+  useEffect(() => {
+    if (
+      playerSession.current &&
+      (exportOpen || watermarkOpen || loading || backupsOpen || relocationOpen)
+    ) {
+      playerSession.current = '';
+      void bridge.closeVideo().catch(() => {});
+    }
+  }, [exportOpen, watermarkOpen, loading, backupsOpen, relocationOpen]);
   const scanGeneration = useRef(0);
   const scrollOffset = useRef(0);
   const gridReturnTarget = useRef<string | null>(null);
@@ -723,7 +764,7 @@ export function App() {
       : undefined,
   );
   const unreviewed = assets.filter((a) => a.rating === null).length;
-  const picks = assets.filter((a) => (a.rating ?? -1) >= 4).length;
+
   const snapshot = useRef({ active, mode, folder, reviewQueue, autoAdvance });
   snapshot.current = { active, mode, folder, reviewQueue, autoAdvance };
   const toast = useCallback((message: string) => setNotice(message), []);
@@ -750,6 +791,11 @@ export function App() {
       const requestedBranch =
         restored?.branch ?? (provided && chosen.id === folder?.id ? branch : '');
       setBranch(requestedBranch);
+      playerSession.current = '';
+      if (native) void bridge.closeVideo().catch(() => {});
+      otherSelection.current = [];
+      otherHistory.current = [];
+      setVideoView(Boolean(provided && provided.id === folder?.id && videoView && !restored));
       setFolder(chosen);
       setAssets([]);
       setVideos([]);
@@ -793,24 +839,28 @@ export function App() {
             skipped: event.skipped ?? { videos: 0, raw: 0, images: 0 },
           });
           setScanOutcome('complete');
-          if (!scanned.length && scannedVideos.length) setVideoView(true);
-          let scoped = photosInBranch(scanned, requestedBranch);
+          const showVideos =
+            restored?.video ?? (provided && provided.id === folder?.id && videoView);
+          const video = Boolean(showVideos || (!scanned.length && scannedVideos.length));
+          setVideoView(video);
+          let path = requestedBranch;
           if (
-            requestedBranch &&
-            !scoped.length &&
-            !photosInBranch(scannedVideos, requestedBranch).length
+            path &&
+            !photosInBranch(scanned, path).length &&
+            !photosInBranch(scannedVideos, path).length
           ) {
+            path = '';
             setBranch('');
-            scoped = scanned;
           }
           if (restored) {
+            const scoped = photosInBranch(video ? scannedVideos : scanned, path);
             const resume = restoreReview(scoped, restored);
             setFilter(restored.filter);
             setSearch(restored.search);
             setSort(restored.sort);
             setActive(resume.active);
             setReviewQueue(resume.queue);
-            setMode(resume.mode);
+            setMode(video ? 'grid' : resume.mode);
             const count = filterAssets(
               scoped,
               restored.filter,
@@ -843,7 +893,7 @@ export function App() {
         reviewWriteError.current &&
         chosen.id === reviewErrorFolder.current
       ) {
-        const loaded = new Set(scanned.map((asset) => asset.id));
+        const loaded = new Set([...scanned, ...scannedVideos].map((asset) => asset.id));
         if (reviewErrorIds.current.every((id) => loaded.has(id))) {
           reviewWriteError.current = '';
           reviewErrorFolder.current = null;
@@ -907,6 +957,7 @@ export function App() {
     const checkpoint = {
       folderId: folder.id,
       view: {
+        ...(videoView && { video: true }),
         mode: mode === 'review' ? ('review' as const) : ('grid' as const),
         active,
         filter,
@@ -931,6 +982,7 @@ export function App() {
         setWorkspaceError(String(e));
       });
   }, [
+    videoView,
     workspaceReady,
     loading,
     scanning,
@@ -1003,7 +1055,40 @@ export function App() {
     else setSelected([id]);
     setActive(id);
   };
+  const playClips = (id: string, clips = visible.map((a) => a.id)) => {
+    const session = crypto.randomUUID();
+    playerSession.current = session;
+    void bridge
+      .playVideos(clips, clips.indexOf(id), session, autoAdvance, (event) => {
+        if (playerSession.current !== session) return;
+        if (event.action === 'advanceOn' || event.action === 'advanceOff') {
+          setAutoAdvance(event.action === 'advanceOn');
+          return;
+        }
+        if (event.action === 'select') {
+          setActive(event.id);
+          if (mode === 'grid') setSelected([event.id]);
+        } else {
+          void playerRate.current(event.rating, event.id).then((saved) => {
+            if (playerSession.current === session)
+              void bridge
+                .playerRated(
+                  session,
+                  event.id,
+                  saved ? event.rating : -2,
+                  Boolean(saved) && mode !== 'compare',
+                )
+                .catch((e) => setError(String(e)));
+          });
+        }
+      })
+      .catch((e) => setError(String(e)));
+  };
   const startReview = (id: string) => {
+    if (videoView) {
+      playClips(id);
+      return;
+    }
     setReviewQueue(visible.map((a) => a.id));
     setActive(id);
     setMode('review');
@@ -1057,7 +1142,7 @@ export function App() {
   };
   const rate = async (rating: Rating, explicitId?: string) => {
     if (saveLock.current) {
-      setReviewInputHint('刚才的评分未执行：输入时上一笔操作仍在保存。请确认当前照片后重新评分。');
+      setReviewInputHint('刚才的评分未执行：输入时上一笔操作仍在保存。请确认当前项目后重新评分。');
       return;
     }
     if (!folder || scanning || loading || reviewWriteError.current) return;
@@ -1081,7 +1166,7 @@ export function App() {
     const folderId = folder?.id;
     try {
       const batch = await bridge.rate(ids, rating);
-      setAssets((current) => applyChanges(current, batch.changes));
+      (videoView ? setVideos : setAssets)((current) => applyChanges(current, batch.changes));
       setHistory((current) => [...current, { ...before, token: batch.token }]);
       if (
         mode === 'review' &&
@@ -1095,8 +1180,9 @@ export function App() {
         setViewports({});
       }
       toast(
-        `${ids.length > 1 ? `${ids.length} 张照片 · ` : ''}${ratingLabel(rating)}${native ? ' · 已保存' : ''}`,
+        `${ids.length > 1 ? `${ids.length} ${unit}${medium} · ` : ''}${ratingLabel(rating)}${native ? ' · 已保存' : ''}`,
       );
+      return true;
     } catch (e) {
       reviewWriteError.current = String(e);
       reviewErrorFolder.current = folderId ?? null;
@@ -1106,6 +1192,8 @@ export function App() {
       setSaving(false);
     }
   };
+  const playerRate = useRef(rate);
+  playerRate.current = rate;
   const undo = async () => {
     if (saveLock.current) {
       setReviewInputHint('刚才的撤销未执行：输入时上一笔操作仍在保存。请保存完成后重新撤销。');
@@ -1117,7 +1205,7 @@ export function App() {
     beginReviewWrite();
     try {
       const batch = await bridge.undo(entry.token);
-      setAssets((current) => applyChanges(current, batch.changes));
+      (videoView ? setVideos : setAssets)((current) => applyChanges(current, batch.changes));
       setHistory((current) => current.slice(0, -1));
       setBranch(entry.branch);
       setActive(entry.active);
@@ -1130,7 +1218,7 @@ export function App() {
       setSort(entry.sort);
       setDetail(false);
       setViewports({});
-      toast('已撤销评分，回到上一张照片');
+      toast('已撤销评分，回到上一' + unit + medium);
     } catch (e) {
       reviewWriteError.current = String(e);
       reviewErrorFolder.current = folderId;
@@ -1142,7 +1230,7 @@ export function App() {
   };
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (videoView || e.isComposing || isTyping(e.target)) return;
+      if (e.isComposing || isTyping(e.target)) return;
       if (
         ['Enter', ' '].includes(e.key) &&
         e.target instanceof HTMLElement &&
@@ -1188,6 +1276,11 @@ export function App() {
         }
         return;
       }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && mode === 'grid') {
+        e.preventDefault();
+        setSelected(visible.map((a) => a.id));
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (/^[0-5]$/.test(e.key)) {
         e.preventDefault();
@@ -1207,6 +1300,9 @@ export function App() {
       } else if (e.key === 'Enter' && mode === 'grid' && active) {
         e.preventDefault();
         startReview(active);
+      } else if (e.key === ' ' && videoView && mode === 'compare') {
+        e.preventDefault();
+        if (!e.repeat) playClips(active, compareIds);
       } else if (e.key === ' ' && mode !== 'grid') {
         e.preventDefault();
         setDetail((current) => !current);
@@ -1236,11 +1332,7 @@ export function App() {
       document.querySelector('dialog[open]')
     )
       return;
-    if (videoView && !['open', 'rescan', 'help', 'guide', 'backups', 'relink'].includes(command)) {
-      if (!document.querySelector('[role="dialog"]') && ['export', 'undo'].includes(command))
-        window.dispatchEvent(new CustomEvent('grove-video-command', { detail: command }));
-      return;
-    }
+    if (videoView && ['move', 'sync'].includes(command)) return;
     if (command === 'help') {
       setHelp(true);
       return;
@@ -1252,7 +1344,7 @@ export function App() {
     if (command === 'search') {
       returnToGrid();
       requestAnimationFrame(() =>
-        document.querySelector<HTMLInputElement>('[aria-label="搜索照片"]')?.focus(),
+        document.querySelector<HTMLInputElement>('.search-field input')?.focus(),
       );
       return;
     }
@@ -1347,21 +1439,21 @@ export function App() {
   const exportScope =
     mode === 'grid'
       ? selected.length
-        ? `已选照片${hiddenSelected ? `（含 ${hiddenSelected} 张隐藏选择）` : ''}`
+        ? `已选${medium}${hiddenSelected ? `（含 ${hiddenSelected} ${unit}隐藏选择）` : ''}`
         : '当前筛选结果'
       : mode === 'compare' && !detail
-        ? '这组比较照片'
-        : '当前审片照片';
-  const isGallery = !videoView && folder && mode === 'grid';
+        ? '这组比较' + medium
+        : '当前审片' + medium;
+  const isGallery = folder && mode === 'grid';
   const filtered = selectedOnly || Boolean(search) || filter !== 'all';
   const title = selectedOnly
-    ? '已选照片'
+    ? '已选' + medium
     : {
-        all: '所有照片',
+        all: '所有' + medium,
         unreviewed: '未评分',
-        picks: '精选照片',
-        reject: '淘汰候选',
-        '0': '淘汰候选',
+        picks: '精选' + medium,
+        reject: '淘汰' + medium,
+        '0': '淘汰' + medium,
         '1': '1 星',
         '2': '2 星',
         '3': '3 星',
@@ -1402,62 +1494,83 @@ export function App() {
           </div>
         </div>
         <div className="sidebar-label">资料库</div>
-        {folder && (
-          <button
-            className={videoView ? 'nav-item active' : 'nav-item'}
-            disabled={saving || loading}
-            onClick={() => setVideoView((v) => !v)}
-          >
-            <Film size={18} />
-            {videoView ? '返回照片' : '视频'}
-            <span>{videoView ? assets.length : branchVideos.length}</span>
-          </button>
-        )}
-        <nav aria-label="资料库" hidden={videoView}>
-          <button
-            className={filter === 'all' ? 'nav-item active' : 'nav-item'}
-            onClick={() => {
+        <nav aria-label="资料库">
+          {[true, false].map((video) => {
+            const label = video ? '视频' : '照片';
+            const items = video ? branchVideos : branchPhotos;
+            const expanded = videoView === video;
+            const RootIcon = video ? Film : Grid2X2;
+            const navigate = (next: Filter) => {
+              if (!expanded) {
+                const previous = otherSelection.current;
+                otherSelection.current = selected;
+                setSelected(previous.filter((id) => items.some((a) => a.id === id)));
+                setActive('');
+                setHistory(otherHistory.current);
+                otherHistory.current = history;
+                setReviewQueue([]);
+                setCompareIds([]);
+                setSearch('');
+                setGridOffset(0);
+                scrollOffset.current = 0;
+                gridReturnTarget.current = null;
+                setGridRestorePosition(null);
+                setVideoView(video);
+              }
               setSelectedOnly(false);
-              setFilter('all');
+              setFilter(next);
               setMode('grid');
-            }}
-          >
-            <Grid2X2 size={18} />
-            所有照片<span>{folder ? assets.length : '—'}</span>
-          </button>
-          <button
-            className={filter === 'unreviewed' ? 'nav-item active' : 'nav-item'}
-            onClick={() => {
-              setSelectedOnly(false);
-              setFilter('unreviewed');
-              setMode('grid');
-            }}
-          >
-            <Circle size={18} />
-            未评分<span>{folder ? unreviewed : '—'}</span>
-          </button>
-          <button
-            className={filter === 'picks' ? 'nav-item active' : 'nav-item'}
-            onClick={() => {
-              setSelectedOnly(false);
-              setFilter('picks');
-              setMode('grid');
-            }}
-          >
-            <Star size={18} />
-            精选照片<span>{folder ? picks : '—'}</span>
-          </button>
-          <button
-            className={filter === 'reject' ? 'nav-item active' : 'nav-item'}
-            onClick={() => {
-              setSelectedOnly(false);
-              setFilter('reject');
-              setMode('grid');
-            }}
-          >
-            <CircleSlash size={18} />
-            淘汰候选
-          </button>
+              setDetail(false);
+            };
+            return (
+              <div key={label}>
+                <button
+                  className={'nav-item' + (expanded && filter === 'all' ? ' active' : '')}
+                  aria-expanded={expanded}
+                  disabled={loading || saving}
+                  onClick={() => navigate('all')}
+                >
+                  <RootIcon size={18} />
+                  所有{label}
+                  <span>{folder ? items.length : '—'}</span>
+                </button>
+                {expanded &&
+                  (
+                    [
+                      ['unreviewed', '未评分', Circle, unreviewed],
+                      [
+                        'picks',
+                        '精选' + label,
+                        Star,
+                        items.filter((a) => (a.rating ?? 0) >= 4).length,
+                      ],
+                      [
+                        'reject',
+                        '淘汰' + label,
+                        CircleSlash,
+                        items.filter((a) => a.rating === 0).length,
+                      ],
+                    ] as const
+                  ).map(([value, name, Icon, count]) => (
+                    <button
+                      key={value}
+                      className={
+                        'nav-item nav-child' +
+                        (filter === value || (value === 'reject' && filter === '0')
+                          ? ' active'
+                          : '')
+                      }
+                      disabled={saving}
+                      onClick={() => navigate(value)}
+                    >
+                      <Icon size={15} />
+                      {name}
+                      <span>{folder ? count : '—'}</span>
+                    </button>
+                  ))}
+              </div>
+            );
+          })}
         </nav>
         <div className="sidebar-label folder-label">
           文件夹
@@ -1477,12 +1590,18 @@ export function App() {
             branch={branch}
             disabled={saving || loading || Boolean(reviewFailure)}
             onChoose={(path) => {
+              otherSelection.current = [];
               setBranch(path);
+              const hasPhotos = photosInBranch(libraryAssets, path).length > 0;
+              const hasVideos = photosInBranch(videos, path).length > 0;
               if (
-                !photosInBranch(libraryAssets, path).length &&
-                photosInBranch(videos, path).length
-              )
-                setVideoView(true);
+                (videoView && !hasVideos && hasPhotos) ||
+                (!videoView && !hasPhotos && hasVideos)
+              ) {
+                setHistory(otherHistory.current);
+                otherHistory.current = history;
+                setVideoView(!videoView);
+              }
               setMode('grid');
               setFilter('all');
               setSearch('');
@@ -1567,7 +1686,9 @@ export function App() {
                 <ChevronRight size={13} />
                 <h1
                   title={
-                    filter === 'picks' ? '4–5 星自动归入精选照片，不额外占用照片空间。' : undefined
+                    filter === 'picks'
+                      ? '4–5 星自动归入精选' + medium + '，不额外占用' + medium + '空间。'
+                      : undefined
                   }
                 >
                   {title}{' '}
@@ -1596,11 +1717,14 @@ export function App() {
           </div>
           {isGallery && (
             <div className="gallery-toolbar">
-              <label className={`search-field${search ? ' has-query' : ''}`} title="搜索照片（⌘F）">
+              <label
+                className={`search-field${search ? ' has-query' : ''}`}
+                title={'搜索' + medium + '（⌘F）'}
+              >
                 <Search size={16} />
                 <input
-                  aria-label="搜索照片"
-                  placeholder="搜索照片名称…"
+                  aria-label={'搜索' + medium}
+                  placeholder={'搜索' + medium + '名称…'}
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -1668,79 +1792,79 @@ export function App() {
             </div>
           )}
           <div className="top-actions">
-            {!videoView && (
-              <>
-                <button
-                  className="button subtle"
-                  aria-label="导出照片副本"
-                  ref={exportReturnFocus}
-                  disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
-                  onClick={() => setExportOpen(true)}
-                >
-                  <Copy size={15} />
-                  导出
-                </button>
-                <ToolsMenu>
-                  <IconButton
-                    label="安全整理"
-                    buttonRef={moveReturnFocus}
-                    onClick={() => setMoveOpen(true)}
-                    disabled={loading || scanning || saving || Boolean(reviewFailure)}
-                  >
-                    <FolderInput size={17} />
-                  </IconButton>
-                  <IconButton
-                    label="日期城市水印"
-                    buttonRef={watermarkReturnFocus}
-                    onClick={() => setWatermarkOpen(true)}
-                    disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
-                  >
-                    <CalendarDays size={17} />
-                  </IconButton>
-                  <IconButton
-                    label="文件夹移动后重新关联…"
-                    buttonRef={relocationReturnFocus}
-                    onClick={() => setRelocationOpen(true)}
-                    disabled={loading || scanning || saving || Boolean(reviewFailure)}
-                  >
-                    <Link2 size={17} />
-                  </IconButton>
-                  <IconButton
-                    label="评分同步"
-                    buttonRef={syncReturnFocus}
-                    onClick={() => setSyncOpen(true)}
-                    disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
-                  >
-                    <FileCheck2 size={17} />
-                  </IconButton>
-                  <IconButton
-                    label="资料库备份"
-                    buttonRef={backupReturnFocus}
-                    onClick={() => setBackupsOpen(true)}
-                    disabled={loading || scanning || saving || Boolean(reviewFailure)}
-                  >
-                    <Archive size={17} />
-                  </IconButton>
-                  {previewGroups.size > 0 && (
-                    <div className="preview-issue-summary">
-                      <strong>本次浏览发现</strong>
-                      {Array.from(previewGroups, ([reason, ids]) => (
-                        <div key={reason}>
-                          {reason} · {ids.size} 张
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </ToolsMenu>
+            <button
+              className="button subtle"
+              aria-label={'导出' + medium + '副本'}
+              ref={exportReturnFocus}
+              disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
+              onClick={() => setExportOpen(true)}
+            >
+              <Copy size={15} />
+              导出
+            </button>
+            <ToolsMenu>
+              {!videoView && (
                 <IconButton
-                  label="撤销评分"
-                  onClick={() => void undo()}
-                  disabled={!history.length || saving || scanning || Boolean(reviewFailure)}
+                  label="安全整理"
+                  buttonRef={moveReturnFocus}
+                  onClick={() => setMoveOpen(true)}
+                  disabled={loading || scanning || saving || Boolean(reviewFailure)}
                 >
-                  <Undo2 size={17} />
+                  <FolderInput size={17} />
                 </IconButton>
-              </>
-            )}
+              )}
+              <IconButton
+                label="日期城市水印"
+                buttonRef={watermarkReturnFocus}
+                onClick={() => setWatermarkOpen(true)}
+                disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
+              >
+                <CalendarDays size={17} />
+              </IconButton>
+              <IconButton
+                label="文件夹移动后重新关联…"
+                buttonRef={relocationReturnFocus}
+                onClick={() => setRelocationOpen(true)}
+                disabled={loading || scanning || saving || Boolean(reviewFailure)}
+              >
+                <Link2 size={17} />
+              </IconButton>
+              {!videoView && (
+                <IconButton
+                  label="评分同步"
+                  buttonRef={syncReturnFocus}
+                  onClick={() => setSyncOpen(true)}
+                  disabled={!folder || loading || scanning || saving || Boolean(reviewFailure)}
+                >
+                  <FileCheck2 size={17} />
+                </IconButton>
+              )}
+              <IconButton
+                label="资料库备份"
+                buttonRef={backupReturnFocus}
+                onClick={() => setBackupsOpen(true)}
+                disabled={loading || scanning || saving || Boolean(reviewFailure)}
+              >
+                <Archive size={17} />
+              </IconButton>
+              {previewGroups.size > 0 && (
+                <div className="preview-issue-summary">
+                  <strong>本次浏览发现</strong>
+                  {Array.from(previewGroups, ([reason, ids]) => (
+                    <div key={reason}>
+                      {reason} · {ids.size} 张
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ToolsMenu>
+            <IconButton
+              label="撤销评分"
+              onClick={() => void undo()}
+              disabled={!history.length || saving || scanning || Boolean(reviewFailure)}
+            >
+              <Undo2 size={17} />
+            </IconButton>
             <button
               className="button subtle open-folder"
               aria-label="打开文件夹"
@@ -1825,19 +1949,7 @@ export function App() {
             ))}
           </details>
         )}
-        {folder && (
-          <VideoLibrary
-            key={folder.id + ':' + branch}
-            folder={folder}
-            assets={branchVideos}
-            active={videoView}
-            onWriteStart={beginReviewWrite}
-            onWriteEnd={() => setSaving(false)}
-            locked={loading || scanning || saving || Boolean(reviewFailure)}
-            onChanges={(batch) => setVideos((current) => applyChanges(current, batch.changes))}
-          />
-        )}
-        {videoView && folder ? null : !folder ? (
+        {!folder ? (
           <section className="welcome">
             <div className="welcome-art" aria-hidden="true">
               <div className="art-card art-one">
@@ -1895,7 +2007,7 @@ export function App() {
           </section>
         ) : mode === 'grid' ? (
           <>
-            {filter === 'reject' && !selectedOnly && (
+            {!videoView && filter === 'reject' && !selectedOnly && (
               <div className="reject-actions" aria-label="淘汰候选操作">
                 <button
                   className="button subtle"
@@ -1945,7 +2057,8 @@ export function App() {
               {visible.length ? (
                 <Gallery
                   layoutAnchor={layoutAnchor}
-                  key={branch}
+                  key={medium + branch}
+                  video={videoView}
                   assets={visible}
                   selected={selected}
                   active={active}
@@ -1969,25 +2082,27 @@ export function App() {
                   {scanning ? <LoaderCircle size={30} className="spin" /> : <Search size={30} />}
                   <h2>
                     {scanning
-                      ? '正在寻找照片'
+                      ? '正在寻找' + medium
                       : scanOutcome === 'failed'
                         ? '扫描未完成'
                         : scanOutcome === 'cancelled'
                           ? '扫描已停止'
                           : assets.length
-                            ? '没有符合条件的照片'
-                            : '未找到支持的照片'}
+                            ? '没有符合条件的' + medium
+                            : '未找到支持的' + medium}
                   </h2>
                   <p>
                     {scanning
-                      ? '第一批照片准备好后就会出现。'
+                      ? '第一批' + medium + '准备好后就会出现。'
                       : scanOutcome === 'failed'
                         ? '请查看上方提示，恢复目录后重新扫描；需要授权时请重新打开文件夹。'
                         : scanOutcome === 'cancelled'
                           ? '当前结果可能不完整，可点击右上角重新扫描。'
                           : assets.length
-                            ? '可以清除筛选，查看这个文件夹的全部照片。'
-                            : '当前支持 JPEG、PNG、WebP、HEIC 和 HEIF。可重新扫描或打开其他文件夹。'}
+                            ? '可以清除筛选，查看这个文件夹的全部' + medium + '。'
+                            : videoView
+                              ? '可重新扫描或打开含录像的文件夹。'
+                              : '当前支持 JPEG、PNG、WebP、HEIC 和 HEIF。可重新扫描或打开其他文件夹。'}
                   </p>
                   <div className="empty-actions">
                     {assets.length ? (
@@ -2018,7 +2133,7 @@ export function App() {
                 {scanning ? (
                   <>
                     <LoaderCircle size={12} className="spin" />
-                    扫描中 · 已找到 {libraryAssets.length} 张
+                    扫描中 · 已找到 {videoView ? videos.length : libraryAssets.length} {unit}
                     <button
                       className="cancel-scan"
                       onClick={() => void bridge.cancel().catch((e) => setError(String(e)))}
@@ -2035,45 +2150,53 @@ export function App() {
                         ? '扫描未完成 · '
                         : ''}
                     已评分 {assets.length - unreviewed} / {assets.length}
-                    {selected.length ? ` · 已选择 ${selected.length} 张` : ''}
+                    {selected.length ? ` · 已选择 ${selected.length} ${unit}` : ''}
                   </>
                 )}
               </span>
-              {!branch && scanSummary && Object.values(scanSummary.skipped).some((n) => n > 0) && (
-                <details className="scan-details">
-                  <summary>
-                    {scanSummary.skipped.videos &&
-                    !scanSummary.skipped.raw &&
-                    !scanSummary.skipped.images
-                      ? `随照片管理 ${scanSummary.skipped.videos} 个实况片段`
-                      : `已跳过 ${Object.values(scanSummary.skipped).reduce((a, b) => a + b, 0)} 个文件`}
-                  </summary>
-                  <div className="scan-scope" role="note" aria-label="扫描范围">
-                    <p>
-                      已载入 {scanSummary.count} 张照片；
-                      {[
-                        scanSummary.skipped.videos ? `视频 ${scanSummary.skipped.videos} 个` : '',
-                        scanSummary.skipped.raw ? `RAW ${scanSummary.skipped.raw} 个` : '',
-                        scanSummary.skipped.images
-                          ? `不支持的图片 ${scanSummary.skipped.images} 张`
-                          : '',
-                      ]
-                        .filter(Boolean)
-                        .join('、')}{' '}
-                      未载入。
-                    </p>
-                    <small>当前只审阅支持的静态照片，跳过的文件保留原位。</small>
-                  </div>
-                </details>
-              )}
+              {!videoView &&
+                !branch &&
+                scanSummary &&
+                Object.values(scanSummary.skipped).some((n) => n > 0) && (
+                  <details className="scan-details">
+                    <summary>
+                      {scanSummary.skipped.videos &&
+                      !scanSummary.skipped.raw &&
+                      !scanSummary.skipped.images
+                        ? `随照片管理 ${scanSummary.skipped.videos} 个实况片段`
+                        : `已跳过 ${Object.values(scanSummary.skipped).reduce((a, b) => a + b, 0)} 个文件`}
+                    </summary>
+                    <div className="scan-scope" role="note" aria-label="扫描范围">
+                      <p>
+                        已载入 {scanSummary.count} 张照片；
+                        {[
+                          scanSummary.skipped.videos ? `视频 ${scanSummary.skipped.videos} 个` : '',
+                          scanSummary.skipped.raw ? `RAW ${scanSummary.skipped.raw} 个` : '',
+                          scanSummary.skipped.images
+                            ? `不支持的图片 ${scanSummary.skipped.images} 张`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join('、')}{' '}
+                        未载入。
+                      </p>
+                      <small>当前只审阅支持的静态照片，跳过的文件保留原位。</small>
+                    </div>
+                  </details>
+                )}
               {!native && <span className="preview-badge">浏览器交互预览 · 评分不存盘</span>}
             </footer>
             {selected.length > 0 && (
               <div className="selection-bar">
                 <span className="selection-count">{selected.length}</span>
-                <strong>张照片已选择</strong>
+                <strong>
+                  {unit}
+                  {medium}已选择
+                </strong>
                 {hiddenSelected > 0 && (
-                  <span className="hidden-selection">{hiddenSelected} 张不在当前结果中</span>
+                  <span className="hidden-selection">
+                    {hiddenSelected} {unit}不在当前结果中
+                  </span>
                 )}
                 <button className="button subtle" onClick={() => setSelectedOnly((v) => !v)}>
                   {selectedOnly ? '返回筛选结果' : '查看已选'}
@@ -2087,7 +2210,7 @@ export function App() {
                 </div>
                 <button className="button primary" onClick={startCompare} disabled={!canCompare}>
                   <Columns2 size={15} />
-                  比较{selected.length > 8 ? '（最多 8 张）' : ''}
+                  比较{selected.length > 8 ? '（最多 8 ' + unit + '）' : ''}
                   <kbd>C</kbd>
                 </button>
                 <IconButton
@@ -2107,64 +2230,73 @@ export function App() {
             <div className="review-toolbar">
               <button className="button subtle" onClick={returnToGrid}>
                 <ArrowLeft size={16} />
-                返回照片
+                返回{medium}
               </button>
               <span className="view-mode-label">
-                {mode === 'compare' ? `${compareIds.length} 图比较` : '专注审片'}
-                {' · '}
-                <span title="预览统一显示为 SDR；不改变原件或保留 HDR 显示效果">SDR 预览</span>
+                {mode === 'compare'
+                  ? `${compareIds.length} ${videoView ? '段视频' : '图'}比较`
+                  : '专注审片'}
+                {!videoView && (
+                  <>
+                    {' '}
+                    ·{' '}
+                    <span title="预览统一显示为 SDR；不改变原件或保留 HDR 显示效果">SDR 预览</span>
+                  </>
+                )}
                 {detail ? ' · 细节' : ''}
               </span>
-              <div className="review-tools">
-                {mode === 'compare' && (
+              {!videoView && (
+                <div className="review-tools">
+                  {mode === 'compare' && (
+                    <IconButton
+                      label={linked ? '关闭同步缩放' : '开启同步缩放'}
+                      active={linked}
+                      onClick={() => {
+                        setLinked(!linked);
+                        setLinkedViewport(fit);
+                        setViewports({});
+                      }}
+                    >
+                      <Link2 size={16} />
+                    </IconButton>
+                  )}
+                  <IconButton label="缩小" onClick={() => changeZoom(1 / 1.25)}>
+                    <Minus size={15} />
+                  </IconButton>
+                  <button
+                    className="zoom-label"
+                    title="恢复适应窗口"
+                    onClick={() => setViewport(active, fit)}
+                  >
+                    {Math.round(activeView.scale * 100)}%
+                  </button>
+                  <IconButton label="放大" onClick={() => changeZoom(1.25)}>
+                    <Plus size={15} />
+                  </IconButton>
+                  <IconButton label="适应窗口" onClick={() => setViewport(active, fit)}>
+                    <RotateCcw size={15} />
+                  </IconButton>
                   <IconButton
-                    label={linked ? '关闭同步缩放' : '开启同步缩放'}
-                    active={linked}
+                    label={detail ? '退出细节查看' : '查看当前照片细节'}
+                    active={detail}
                     onClick={() => {
-                      setLinked(!linked);
-                      setLinkedViewport(fit);
+                      setDetail(!detail);
                       setViewports({});
                     }}
                   >
-                    <Link2 size={16} />
+                    <Maximize2 size={16} />
                   </IconButton>
-                )}
-                <IconButton label="缩小" onClick={() => changeZoom(1 / 1.25)}>
-                  <Minus size={15} />
-                </IconButton>
-                <button
-                  className="zoom-label"
-                  title="恢复适应窗口"
-                  onClick={() => setViewport(active, fit)}
-                >
-                  {Math.round(activeView.scale * 100)}%
-                </button>
-                <IconButton label="放大" onClick={() => changeZoom(1.25)}>
-                  <Plus size={15} />
-                </IconButton>
-                <IconButton label="适应窗口" onClick={() => setViewport(active, fit)}>
-                  <RotateCcw size={15} />
-                </IconButton>
-                <IconButton
-                  label={detail ? '退出细节查看' : '查看当前照片细节'}
-                  active={detail}
-                  onClick={() => {
-                    setDetail(!detail);
-                    setViewports({});
-                  }}
-                >
-                  <Maximize2 size={16} />
-                </IconButton>
-              </div>
+                </div>
+              )}
             </div>
             {mode === 'compare' && (
               <div className="compare-replace-bar" role="group" aria-label="连续比较">
                 <div className="compare-replace-scope">
                   <span title={byId.get(active)?.relative}>
-                    活动照片 · {byId.get(active)?.name}
+                    活动{medium} · {byId.get(active)?.name}
                   </span>
                   <small>
-                    只替换活动照片，其他照片保留 · 列表 {reviewQueue.indexOf(active) + 1} /{' '}
+                    只替换活动{medium}，其他{medium}保留 · 列表 {reviewQueue.indexOf(active) + 1} /{' '}
                     {reviewQueue.length}
                   </small>
                 </div>
@@ -2196,34 +2328,60 @@ export function App() {
                 gridTemplateRows: `repeat(${shown.length <= 2 ? 1 : 2},minmax(0,1fr))`,
               }}
             >
-              {shown.map((asset) => (
-                <PhotoPane
-                  key={asset.id}
-                  asset={asset}
-                  active={active === asset.id}
-                  viewport={
-                    linked && mode === 'compare' && !detail
-                      ? linkedViewport
-                      : (viewports[asset.id] ?? fit)
-                  }
-                  onViewport={(v) => setViewport(asset.id, v)}
-                  onActivate={() => setActive(asset.id)}
-                  onFocus={() => {
-                    setActive(asset.id);
-                    setDetail((v) => !v);
-                    setViewports({});
-                  }}
-                  onRescan={() => void open(false, folder ?? undefined)}
-                  detail={detail}
-                  onRate={(r) => void rate(r, asset.id)}
-                  disabled={saving || scanning || Boolean(reviewFailure)}
-                />
-              ))}
+              {shown.map((asset) =>
+                videoView ? (
+                  <section
+                    key={asset.id}
+                    className={'photo-pane' + (active === asset.id ? ' active-pane' : '')}
+                    aria-label={'比较视频 ' + asset.name}
+                    onFocus={() => setActive(asset.id)}
+                    onPointerDown={() => setActive(asset.id)}
+                  >
+                    <button
+                      className="pane-canvas video-compare"
+                      onClick={() => playClips(asset.id, compareIds)}
+                      aria-label={'播放 ' + asset.name}
+                    >
+                      <VideoCover asset={asset} />
+                    </button>
+                    <div className="pane-footer">
+                      <span className="pane-name">{asset.name}</span>
+                      <RatingButtons
+                        value={asset.rating}
+                        disabled={saving || scanning}
+                        onRate={(r) => void rate(r, asset.id)}
+                      />
+                    </div>
+                  </section>
+                ) : (
+                  <PhotoPane
+                    key={asset.id}
+                    asset={asset}
+                    active={active === asset.id}
+                    viewport={
+                      linked && mode === 'compare' && !detail
+                        ? linkedViewport
+                        : (viewports[asset.id] ?? fit)
+                    }
+                    onViewport={(v) => setViewport(asset.id, v)}
+                    onActivate={() => setActive(asset.id)}
+                    onFocus={() => {
+                      setActive(asset.id);
+                      setDetail((v) => !v);
+                      setViewports({});
+                    }}
+                    onRescan={() => void open(false, folder ?? undefined)}
+                    detail={detail}
+                    onRate={(r) => void rate(r, asset.id)}
+                    disabled={saving || scanning || Boolean(reviewFailure)}
+                  />
+                ),
+              )}
             </div>
             <div className="review-bottom">
               <div className="review-navigation">
                 <IconButton
-                  label="上一张"
+                  label={'上一' + unit}
                   disabled={(mode === 'compare' ? compareIds : reviewQueue).indexOf(active) <= 0}
                   onClick={() => move(-1)}
                 >
@@ -2234,7 +2392,7 @@ export function App() {
                   <small> / {(mode === 'compare' ? compareIds : reviewQueue).length}</small>
                 </span>
                 <IconButton
-                  label="下一张"
+                  label={'下一' + unit}
                   disabled={
                     (mode === 'compare' ? compareIds : reviewQueue).indexOf(active) >=
                     (mode === 'compare' ? compareIds : reviewQueue).length - 1
@@ -2245,7 +2403,9 @@ export function App() {
                 </IconButton>
               </div>
               <div className="review-hint">
-                <kbd>0–5</kbd>评分<kbd>U</kbd>清除<kbd>Space</kbd>细节<kbd>Esc</kbd>返回
+                <kbd>0–5</kbd>评分<kbd>U</kbd>清除<kbd>Space</kbd>
+                {videoView ? '播放' : '细节'}
+                <kbd>Esc</kbd>返回
               </div>
               {mode === 'review' ? (
                 <label className="auto-advance">
@@ -2257,7 +2417,9 @@ export function App() {
                   评分后下一张
                 </label>
               ) : (
-                <span className="sync-note">{linked ? '同步相对缩放与移动' : '各图独立缩放'}</span>
+                <span className="sync-note">
+                  {videoView ? '点击封面播放' : linked ? '同步相对缩放与移动' : '各图独立缩放'}
+                </span>
               )}
             </div>
           </section>
@@ -2315,6 +2477,7 @@ export function App() {
       )}
       {watermarkOpen && folder && (
         <WatermarkDialog
+          video={videoView}
           folder={folder}
           assets={exportAssets}
           scope={exportScope}
@@ -2324,6 +2487,7 @@ export function App() {
       )}
       {exportOpen && folder && (
         <ExportDialog
+          video={videoView}
           folder={folder}
           assets={exportAssets}
           scope={exportScope}
@@ -2416,14 +2580,14 @@ export function App() {
             <dl>
               {[
                 ['0', '标记为淘汰候选'],
-                ['1–5', '为活动照片或已选照片评分'],
+                ['1–5', '为活动' + medium + '或已选' + medium + '评分'],
                 ['U', '恢复未评分'],
-                ['← / →', '上一张 / 下一张'],
+                ['← / →', '上一' + unit + ' / 下一' + unit],
                 ['⌘ / Ctrl + Z', '撤销评分并恢复位置'],
-                ['C', '比较已选择的 2–8 张'],
-                ['[ / ]', '比较中替换活动照片，其他保留'],
-                ['Enter', '进入审片'],
-                ['Space', '临时查看细节'],
+                ['C', '比较已选择的 2–8 ' + unit],
+                ['[ / ]', '比较中替换活动' + medium + '，其他保留'],
+                ['Enter', videoView ? '播放当前视频' : '进入审片'],
+                ['Space', videoView ? '播放器中暂停或继续' : '临时查看细节'],
                 ['Esc', '返回上一级'],
               ].map(([key, label]) => (
                 <div key={key}>
@@ -2434,7 +2598,7 @@ export function App() {
                 </div>
               ))}
             </dl>
-            <p>网格中可用 ⌘ / Ctrl 多选、Shift 连选。评分不会删除照片。</p>
+            <p>网格中可用 ⌘ / Ctrl 多选、Shift 连选。评分不会删除{medium}。</p>
           </section>
         </div>
       )}

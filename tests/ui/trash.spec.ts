@@ -131,7 +131,7 @@ test('reject view requires explicit selection; cancel never moves; confirm refre
   page,
 }) => {
   await scene(page);
-  await page.getByRole('button', { name: '淘汰候选', exact: true }).click();
+  await page.getByRole('button', { name: /^淘汰照片/ }).click();
   await expect(page.locator('.photo-card')).toHaveCount(2);
   const trigger = page.getByRole('button', { name: '移到废纸篓', exact: true });
   await expect(trigger).toBeDisabled();
@@ -155,7 +155,7 @@ test('reject view requires explicit selection; cancel never moves; confirm refre
   await expect(dialog.getByRole('status')).toContainText('2 / 2');
   await dialog.getByRole('button', { name: '关闭废纸篓操作' }).click();
   await expect(page.locator('.photo-card')).toHaveCount(0);
-  await expect(page.locator('.nav-item.active')).toHaveText('淘汰候选');
+  await expect(page.locator('.nav-item.active')).toHaveText(/^淘汰照片/);
   await page.getByRole('button', { name: '操作记录', exact: true }).click();
   await page.getByText('最近操作记录（1）').click();
   await expect(
@@ -167,7 +167,7 @@ test('hidden selections and nonzero ratings cannot be included by changing filte
 }) => {
   await scene(page);
   await page.getByRole('button', { name: '选择 generated-2.jpg', exact: true }).click();
-  await page.getByRole('button', { name: '淘汰候选', exact: true }).click();
+  await page.getByRole('button', { name: /^淘汰照片/ }).click();
   await expect(
     page.getByRole('button', { name: '移到废纸篓 · 已选 1 张', exact: true }),
   ).toBeDisabled();
@@ -187,7 +187,7 @@ test('hidden selections and nonzero ratings cannot be included by changing filte
 test('failed preparation is explicit and never enables destructive action', async ({ page }) => {
   await scene(page);
   await page.evaluate(() => ((window as any).qa.fail = true));
-  await page.getByRole('button', { name: '淘汰候选', exact: true }).click();
+  await page.getByRole('button', { name: /^淘汰照片/ }).click();
   await page.getByRole('button', { name: '全选当前结果', exact: true }).click();
   await page.getByRole('button', { name: '移到废纸篓 · 已选 2 张', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('废纸篓操作未完成');
@@ -200,7 +200,7 @@ test('dialog remains usable in a small dark window and traps focus; processing b
 }) => {
   await page.setViewportSize({ width: 960, height: 700 });
   await scene(page);
-  await page.getByRole('button', { name: '淘汰候选', exact: true }).click();
+  await page.getByRole('button', { name: /^淘汰照片/ }).click();
   await page.getByRole('button', { name: '全选当前结果', exact: true }).click();
   await page.getByRole('button', { name: '移到废纸篓 · 已选 2 张', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '移到废纸篓', exact: true });

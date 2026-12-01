@@ -45,6 +45,11 @@ async function mixedFolder(page: import('@playwright/test').Page, photos: number
               };
             if (cmd === 'play_videos') {
               sessionStorage.setItem('playing', JSON.stringify(args.ids));
+              (window as any).movieEvent = args.onEvent.onmessage;
+              return;
+            }
+            if (cmd === 'player_rated') {
+              sessionStorage.setItem('playerSaved', JSON.stringify([args.id, args.rating]));
               return;
             }
             if (cmd === 'scan_folder') {
@@ -143,23 +148,37 @@ test('video branch, selection, ratings, player and exports stay scoped to videos
   page,
 }) => {
   await mixedFolder(page, 2, true);
-  await page.getByRole('button', { name: /^视频.*1$/ }).click();
-  const library = page.getByRole('region', { name: '视频资料库' });
-  await expect(library.getByText('1:23')).toBeVisible();
-  await library.getByRole('checkbox', { name: 'trip.mov' }).check();
-  await library.getByLabel('给所选视频评分').selectOption('5');
-  await expect(library.getByText('5 星 · 配对待核对')).toBeVisible();
-  await library.getByRole('button', { name: '播放 trip.mov' }).click();
+  const nav = page.getByRole('navigation', { name: '资料库' });
+  await nav.getByRole('button', { name: /^所有视频.*1$/ }).click();
+  await expect(page.getByLabel('视频网格')).toContainText('1:23');
+  await page.getByRole('button', { name: '选择 trip.mov' }).click();
+  await page.keyboard.press('5');
+  await nav.getByRole('button', { name: /^精选视频.*1$/ }).click();
+  await expect(page.locator('.photo-card .rating-badge')).toHaveText('5');
+  await page.getByRole('button', { name: '查看 trip.mov' }).dblclick();
   expect(await page.evaluate(() => sessionStorage.getItem('playing'))).toBe('["video-1"]');
-  await library.getByRole('button', { name: '导出视频', exact: true }).click();
+  await page.evaluate(() =>
+    (window as any).movieEvent({ id: 'video-1', action: 'rate', rating: 0 }),
+  );
+  await expect
+    .poll(() => page.evaluate(() => sessionStorage.getItem('playerSaved')))
+    .toBe('["video-1",0]');
+  await nav.getByRole('button', { name: /^淘汰视频.*1$/ }).click();
+  await expect(page.locator('.photo-card .rating-badge')).toHaveText('淘汰候选');
+  await page.getByRole('button', { name: '导出视频副本' }).click();
   const dialog = page.getByRole('dialog', { name: '导出视频副本' });
   await expect(dialog.getByText(/Clips\/trip.mov/)).toBeVisible();
   await expect(dialog).not.toContainText('sample-');
-  await dialog.getByLabel('关闭导出副本').click();
-  await page.getByRole('button', { name: /返回照片/ }).click();
+  await dialog.getByRole('tab', { name: '日期城市水印' }).click();
+  await expect(page.getByRole('heading', { name: '导出视频' })).toBeVisible();
+  await page.getByLabel('关闭水印').click();
+  await nav.getByRole('button', { name: /^所有照片/ }).click();
   await expect(page.getByRole('heading', { name: '所有照片 2' })).toBeVisible();
-  await page.getByRole('button', { name: /^视频.*1$/ }).click();
-  await expect(library.getByRole('checkbox', { name: 'trip.mov' })).toBeChecked();
+  await nav.getByRole('button', { name: /^所有视频/ }).click();
+  await expect(page.getByRole('button', { name: '选择 trip.mov' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
   await page.getByRole('button', { name: 'Clips', exact: true }).click();
-  await expect(library.getByRole('button', { name: '播放 trip.mov' })).toBeVisible();
+  await expect(page.getByLabel('视频网格')).toContainText('trip.mov');
 });

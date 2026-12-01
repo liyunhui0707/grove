@@ -10,6 +10,8 @@ use std::{
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub video: bool,
     #[serde(default)]
     pub branch: String,
     pub mode: String,

@@ -53,6 +53,7 @@ const dateSourceLabels: Record<string, string> = {
 };
 
 export function WatermarkDialog({
+  video = false,
   folder,
   assets,
   scope,
@@ -61,10 +62,14 @@ export function WatermarkDialog({
 }: {
   folder: Folder;
   assets: Asset[];
+  video?: boolean;
   scope: string;
   onClose: () => void;
   onSwitch: () => void;
 }) {
+  const medium = video ? '视频' : '照片';
+  const unit = video ? '段' : '张';
+  const kind = video ? 'videoWatermark' : 'watermark';
   const [selection] = useState(() => assets.map((a) => ({ ...a })));
   const [index, setIndex] = useState(0);
   const [options, setOptions] = useState<WatermarkOptions>(defaults);
@@ -158,7 +163,7 @@ export function WatermarkDialog({
       void bridge
         .exportHistory(folder.id)
         .then((items) => {
-          if (!stale) setRecent(items.filter((r) => r.kind === 'watermark'));
+          if (!stale) setRecent(items.filter((r) => r.kind === kind));
         })
         .catch((e) => {
           if (!stale) setError(String(e));
@@ -166,7 +171,7 @@ export function WatermarkDialog({
     return () => {
       stale = true;
     };
-  }, [folder.id]);
+  }, [folder.id, kind]);
   useEffect(() => {
     if (!native || !asset || resuming || styleLoading) return;
     let stale = false;
@@ -201,7 +206,7 @@ export function WatermarkDialog({
     };
   }, [asset, options, composing, resuming, styleLoading]);
   const refresh = async () =>
-    setRecent((await bridge.exportHistory(folder.id)).filter((r) => r.kind === 'watermark'));
+    setRecent((await bridge.exportHistory(folder.id)).filter((r) => r.kind === kind));
   const choose = async (resumeId: string | null = null) => {
     if (busy || styleLoading) return;
     const ticket = preparation.begin();
@@ -217,7 +222,7 @@ export function WatermarkDialog({
         preparation.onProgress(ticket),
       );
       if (result && !preparation.ignored(ticket)) {
-        if (result.kind !== 'watermark' || !result.watermark)
+        if (result.kind !== kind || !result.watermark)
           throw Error('导出记录类型不符，请重新打开面板');
         setOptions({ ...defaults, ...result.watermark });
         setReport(result);
@@ -327,7 +332,7 @@ export function WatermarkDialog({
         <div className="dialog-heading">
           <CalendarDays size={22} />
           <div>
-            <h2>导出照片</h2>
+            <h2>导出{medium}</h2>
           </div>
           <button className="icon-button" aria-label="关闭水印" disabled={busy} onClick={onClose}>
             <X size={18} />
@@ -336,9 +341,9 @@ export function WatermarkDialog({
         <ExportTabs watermark disabled={busy} onSwitch={onSwitch} />
         <p className="dialog-intro">
           {resuming ? '继续上次清单 · 参数已固定' : scope} ·{' '}
-          {report?.items.length ?? selection.length} 张 · 原件不变
+          {report?.items.length ?? selection.length} {unit} · 原件不变
         </p>
-        {!resuming && selection.some((asset) => companionLabel(asset)) && (
+        {!video && !resuming && selection.some((asset) => companionLabel(asset)) && (
           <p className="batch-review-note" role="note" aria-label="静态导出范围">
             本次仅生成静态照片的水印 JPEG；关联视频与 RAW 保持原位，不是完整 Live Photo 导出。
           </p>
@@ -371,7 +376,7 @@ export function WatermarkDialog({
                   preview ? (
                     <img src={preview.dataUrl} alt="原生水印预览" />
                   ) : (
-                    <p>{previewError || (previewBusy ? '正在生成预览…' : '请选择照片')}</p>
+                    <p>{previewError || (previewBusy ? '正在生成预览…' : '请选择' + medium)}</p>
                   )
                 ) : asset ? (
                   <div className="watermark-illustration">
@@ -393,7 +398,7 @@ export function WatermarkDialog({
                     )}
                   </div>
                 ) : (
-                  <p>当前没有照片</p>
+                  <p>当前没有{medium}</p>
                 )}
               </div>
               {asset && !resuming && (
@@ -401,7 +406,7 @@ export function WatermarkDialog({
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label="上一张预览照片"
+                    aria-label={'上一' + unit + '预览' + medium}
                     title="上一张（←）"
                     disabled={busy || index === 0}
                     onClick={() => stepPreview(-1)}
@@ -409,7 +414,7 @@ export function WatermarkDialog({
                     <ChevronLeft size={16} />
                   </button>
                   <select
-                    aria-label="预览照片"
+                    aria-label={'预览' + medium}
                     value={index}
                     onChange={(e) => setIndex(Number(e.target.value))}
                     disabled={busy}
@@ -423,7 +428,7 @@ export function WatermarkDialog({
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label="下一张预览照片"
+                    aria-label={'下一' + unit + '预览' + medium}
                     title="下一张（→）"
                     disabled={busy || index + 1 >= selection.length}
                     onClick={() => stepPreview(1)}
@@ -436,7 +441,7 @@ export function WatermarkDialog({
                 <p className="watermark-caption" aria-live="polite">
                   {native
                     ? preview
-                      ? `${dateSourceLabels[preview.info.source.dateSource]} · ${preview.info.source.text || '不叠加文字'} · ${preview.info.source.width} × ${preview.info.source.height}`
+                      ? `${video && preview.info.source.dateSource === 'exif' ? '录像记录日期' : dateSourceLabels[preview.info.source.dateSource]} · ${preview.info.source.text || '不叠加文字'} · ${preview.info.source.width} × ${preview.info.source.height}`
                       : previewError
                     : '浏览器仅布局示意，不读取 EXIF 或生成文件。'}
                 </p>
@@ -447,8 +452,8 @@ export function WatermarkDialog({
               {preview && !resuming && (
                 <p className="watermark-caption" aria-label="成品尺寸说明">
                   成品 {preview.exportWidth ?? preview.info.source.width} ×{' '}
-                  {preview.exportHeight ?? preview.info.source.height} px · sRGB JPEG · 质量{' '}
-                  {options.jpegQuality}%
+                  {preview.exportHeight ?? preview.info.source.height} px ·{' '}
+                  {video ? 'MP4' : 'sRGB JPEG · 质量 ' + options.jpegQuality + '%'}
                 </p>
               )}
             </div>
@@ -479,7 +484,7 @@ export function WatermarkDialog({
                 </div>
               )}
               <label>
-                城市 <span>{resuming ? '历史清单' : '仅当前照片'}</span>
+                城市 <span>{resuming ? '历史清单' : '仅当前' + medium}</span>
                 <input
                   aria-label="手动城市"
                   placeholder={cityOverride === '' ? '仅显示日期' : '自动识别，也可手填'}
@@ -510,9 +515,9 @@ export function WatermarkDialog({
               {!resuming && (
                 <>
                   <label>
-                    水印日期 <span>仅当前照片，可修改或清空</span>
+                    水印日期 <span>仅当前{medium}，可修改或清空</span>
                     <input
-                      aria-label="当前照片水印日期"
+                      aria-label={'当前' + medium + '水印日期'}
                       type="date"
                       value={shownDate}
                       onChange={(e) =>
@@ -538,7 +543,7 @@ export function WatermarkDialog({
                 </>
               )}
               <label>
-                备用日期 <span>可留空，仅用于本批缺少拍摄日期的照片</span>
+                备用日期 <span>可留空，仅用于本批缺少拍摄日期的{medium}</span>
                 <input
                   aria-label="备用日期"
                   type="date"
@@ -547,57 +552,70 @@ export function WatermarkDialog({
                 />
               </label>
               <p className="watermark-hint">
-                逐张用 GPS
-                或照片里的城市标签匹配中文名。可以直接修改识别结果，清空后省略城市。日期和城市都为空时，导出的
-                JPEG 不叠加文字。
+                {video ? (
+                  '使用录像的日期和 GPS 地区。可逐段修改或清空，两项都留空也可导出。'
+                ) : (
+                  <>
+                    逐张用 GPS
+                    或照片里的城市标签匹配中文名。可以直接修改识别结果，清空后省略城市。日期和城市都为空时，导出的
+                    JPEG 不叠加文字。
+                  </>
+                )}
               </p>
               {preview && !preview.canExport && !resuming && (
                 <p className="field-error" role="status">
                   {preview.info.source.warning || '当前照片无法导出。'}
                 </p>
               )}
-              <label className="watermark-checkbox">
-                <input
-                  type="checkbox"
-                  checked={!!options.jpegOnly}
-                  onChange={(e) => update({ jpegOnly: e.target.checked })}
-                />
-                仅导出 JPEG（分享照片）
-              </label>
-              <label>
-                成品尺寸
-                <select
-                  aria-label="成品尺寸"
-                  value={options.outputMaxEdge ?? 'original'}
-                  onChange={(e) =>
-                    update({
-                      outputMaxEdge:
-                        e.target.value === 'original'
-                          ? null
-                          : (Number(e.target.value) as 2048 | 4096),
-                    })
-                  }
-                >
-                  <option value="original">原尺寸</option>
-                  <option value="2048">分享 · 长边 2048 px</option>
-                  <option value="4096">较大 · 长边 4096 px</option>
-                </select>
-              </label>
-              <label>
-                JPEG 质量
-                <select
-                  aria-label="JPEG 质量"
-                  value={options.jpegQuality}
-                  onChange={(e) => update({ jpegQuality: Number(e.target.value) as 80 | 92 | 98 })}
-                >
-                  <option value="80">较小文件 · 80%</option>
-                  <option value="92">标准 · 92%</option>
-                  <option value="98">高画质 · 98%</option>
-                </select>
-              </label>
-              <p className="watermark-hint">
-                保持比例，不放大小图；质量值不代表文件大小或无损。每批单独选择。
-              </p>
+              {!video && (
+                <>
+                  {' '}
+                  <label className="watermark-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={!!options.jpegOnly}
+                      onChange={(e) => update({ jpegOnly: e.target.checked })}
+                    />
+                    仅导出 JPEG（分享照片）
+                  </label>
+                  <label>
+                    成品尺寸
+                    <select
+                      aria-label="成品尺寸"
+                      value={options.outputMaxEdge ?? 'original'}
+                      onChange={(e) =>
+                        update({
+                          outputMaxEdge:
+                            e.target.value === 'original'
+                              ? null
+                              : (Number(e.target.value) as 2048 | 4096),
+                        })
+                      }
+                    >
+                      <option value="original">原尺寸</option>
+                      <option value="2048">分享 · 长边 2048 px</option>
+                      <option value="4096">较大 · 长边 4096 px</option>
+                    </select>
+                  </label>
+                  <label>
+                    JPEG 质量
+                    <select
+                      aria-label="JPEG 质量"
+                      value={options.jpegQuality}
+                      onChange={(e) =>
+                        update({ jpegQuality: Number(e.target.value) as 80 | 92 | 98 })
+                      }
+                    >
+                      <option value="80">较小文件 · 80%</option>
+                      <option value="92">标准 · 92%</option>
+                      <option value="98">高画质 · 98%</option>
+                    </select>
+                  </label>
+                  <p className="watermark-hint">
+                    保持比例，不放大小图；质量值不代表文件大小或无损。每批单独选择。
+                  </p>
+                </>
+              )}
               <label>
                 字体
                 <select
@@ -672,12 +690,18 @@ export function WatermarkDialog({
           <div className="backup-scope">
             <ShieldCheck size={17} />
             <p>
-              右下角叠加在原画面内，生成 sRGB JPEG。选择仅导出 JPEG 可省略评分 XMP
-              和导出清单。成品不带源 EXIF/GPS；原件、源评分与待同步项不变。支持静态照片；macOS 14+
-              可将已支持的 HDR JPEG/HEIC 转为 SDR，不保留 HDR 效果。≤2400万像素、≤32MiB。
+              {video ? (
+                '将日期和地区叠加在视频右下角，另存为 MP4。带有音轨的录像会保留声音。'
+              ) : (
+                <>
+                  右下角叠加在原画面内，生成 sRGB JPEG。选择仅导出 JPEG 可省略评分 XMP
+                  和导出清单。成品不带源 EXIF/GPS；原件、源评分与待同步项不变。支持静态照片；macOS
+                  14+ 可将已支持的 HDR JPEG/HEIC 转为 SDR，不保留 HDR 效果。≤2400万像素、≤32MiB。
+                </>
+              )}
             </p>
           </div>
-          {error && <TaskError error={error} title="导出照片未完成" />}
+          {error && <TaskError error={error} title={'导出' + medium + '未完成'} />}
           {report && (
             <>
               {report.watermark && (
@@ -686,7 +710,10 @@ export function WatermarkDialog({
                   {report.watermark.outputMaxEdge
                     ? `长边至多 ${report.watermark.outputMaxEdge} px`
                     : '原尺寸'}{' '}
-                  · JPEG 质量 {report.watermark.jpegQuality ?? 92}% · 不放大 · 参数已固定
+                  {video
+                    ? '· MP4'
+                    : '· JPEG 质量 ' + (report.watermark.jpegQuality ?? 92) + '% · 不放大'}{' '}
+                  · 参数已固定
                 </p>
               )}
               <DirectoryPath label="独立水印文件夹" path={report.destination} />
@@ -700,8 +727,8 @@ export function WatermarkDialog({
                 </strong>
                 <span>
                   {prepared || (busy && !running)
-                    ? `${report.items.length} 张`
-                    : `${report.verified}/${report.items.length} 张`}
+                    ? `${report.items.length} ${unit}`
+                    : `${report.verified}/${report.items.length} ${unit}`}
                 </span>
               </div>
               <div className="export-file-list" aria-label="水印导出清单">
@@ -737,7 +764,7 @@ export function WatermarkDialog({
                 <div className="export-progress" aria-live="polite">
                   <progress max={report.items.length} value={report.verified} />
                   <span>
-                    已核验 {report.verified} / {report.items.length} 张
+                    已核验 {report.verified} / {report.items.length} {unit}
                   </span>
                 </div>
               )}
@@ -758,7 +785,7 @@ export function WatermarkDialog({
                   <div>
                     <strong>{exportHistoryLabel(r.destination, r.kind, r.items.length)}</strong>
                     <small>
-                      {status(r.status)} · {r.verified}/{r.items.length} 张
+                      {status(r.status)} · {r.verified}/{r.items.length} {unit}
                     </small>
                   </div>
                   {r.status === 'completed' && (
@@ -790,6 +817,7 @@ export function WatermarkDialog({
         </div>
         {report?.status === 'completed' && !prepared && !busy ? (
           <ExportCompletion
+            video={video}
             folderId={folder.id}
             id={report.id}
             count={report.verified}
@@ -834,7 +862,7 @@ export function WatermarkDialog({
               onClick={() => void start()}
             >
               {busy ? <LoaderCircle size={15} className="spin" /> : <CalendarDays size={15} />}
-              生成水印照片
+              生成水印{medium}
             </button>
           </div>
         )}

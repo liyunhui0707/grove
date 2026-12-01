@@ -7,12 +7,14 @@ fn main() {
         cc::Build::new()
             .file(source)
             .file("src/imaging/video.m")
+            .file("src/imaging/video_watermark.m")
             .flag("-fobjc-arc")
             .compile("grove_live_pair");
-        for framework in ["AVFoundation", "AVKit", "AppKit", "CoreMedia"] {
+        for framework in ["AVFoundation", "AVKit", "AppKit", "CoreMedia", "CoreImage"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
         println!("cargo:rerun-if-changed=src/imaging/video.m");
+        println!("cargo:rerun-if-changed=src/imaging/video_watermark.m");
     }
     tauri_build::build()
 }

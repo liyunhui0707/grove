@@ -11,6 +11,7 @@ export type ReviewView = {
   theme: string;
   offset: number;
   branch?: string;
+  video?: boolean;
 };
 export type SavedWorkspace = { folderId: number | null; name: string; view: ReviewView };
 

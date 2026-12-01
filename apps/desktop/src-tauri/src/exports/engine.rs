@@ -120,7 +120,9 @@ fn report(j: &Job) -> Report {
             .sum(),
         verified: j.items.iter().filter(|i| i.status == "verified").count(),
         message: j.message.clone(),
-        kind: if j.format == 6 {
+        kind: if j.format == 7 {
+            "videoWatermark"
+        } else if j.format == 6 {
             "video"
         } else if j.watermark.is_some() {
             "watermark"
@@ -249,7 +251,14 @@ pub fn preview_watermark(
     use base64::Engine;
     let (folder, path, _, key) = c.location(id)?;
     let root = roots.get(&folder).ok_or("请先打开照片目录")?;
-    let bytes = watermark::read_input(files::source(root, Path::new(&path), &key)?)?;
+    let path = Path::new(&path);
+    let input = files::source(root, path, &key)?;
+    #[cfg(target_os = "macos")]
+    if crate::video::is_video(path) {
+        return watermark::movie::Movie::snapshot(input, path, &AtomicBool::new(false))?
+            .preview(&options.for_photo(id));
+    }
+    let bytes = watermark::read_input(input)?;
     let rendered = watermark::render(&bytes, &options.for_photo(id), Some(1280))?;
     let (export_width, export_height) = watermark::output_dimensions(
         rendered.info.source.width,
@@ -331,7 +340,7 @@ fn prepare_kind(
         let path = PathBuf::from(path);
         review.item(&path.strip_prefix(&root).unwrap_or(&path).to_string_lossy())?;
         let source = files::source(&root, &path, &identity)?;
-        if crate::video::is_video(&path) != video_job || (video_job && options.is_some()) {
+        if crate::video::is_video(&path) != video_job {
             return Err("请分别导出照片和视频".into());
         }
         if video_job {
@@ -355,7 +364,22 @@ fn prepare_kind(
         {
             return Err("文件名过长，无法保留原扩展名".into());
         }
-        let (sha256, bytes, info) = if let Some(o) = &options {
+        let (sha256, bytes, info) = if let Some(o) = options.as_ref().filter(|_| video_job) {
+            #[cfg(target_os = "macos")]
+            {
+                let movie = watermark::movie::Movie::snapshot(source, &path, review.cancel)?;
+                let info = movie.inspect(&o.for_photo(&t.id))?;
+                let (hash, size) = digest(
+                    fs::File::open(movie.source).map_err(|e| e.to_string())?,
+                    review.cancel,
+                )?;
+                (hash, size, Some(info))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                return Err("此平台尚未支持视频水印".into());
+            }
+        } else if let Some(o) = &options {
             let input = watermark::read_input(source)?;
             let info = watermark::inspect(&input, &o.for_photo(&t.id))?;
             (hash_bytes(&input), input.len() as u64, Some(info))
@@ -397,7 +421,7 @@ fn prepare_kind(
             output: safe_name(
                 index,
                 &if options.is_some() {
-                    path.with_extension("jpg")
+                    path.with_extension(if video_job { "mp4" } else { "jpg" })
                 } else {
                     path.clone()
                 },
@@ -428,7 +452,9 @@ fn prepare_kind(
     review.check()?;
     let job = Job {
         // Older apps must reject plans whose output contract they cannot honor.
-        format: if video_job {
+        format: if video_job && options.is_some() {
+            7
+        } else if video_job {
             6
         } else if options
             .as_ref()
@@ -621,15 +647,17 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         item.derivative = delta.derivative;
         j.step = delta.step;
     }
-    if !(1..=6).contains(&j.format)
+    if !(1..=7).contains(&j.format)
         || j.items
             .iter()
-            .any(|i| crate::video::is_video(&i.path) != (j.format == 6))
+            .any(|i| crate::video::is_video(&i.path) != (j.format >= 6))
         || (j.format == 6 && j.watermark.is_some())
-        || (j.format == 5)
-            != j.watermark
-                .as_ref()
-                .is_some_and(|o| !o.date_overrides.is_empty())
+        || (j.format == 7 && j.watermark.is_none())
+        || (j.format < 7
+            && (j.format == 5)
+                != j.watermark
+                    .as_ref()
+                    .is_some_and(|o| !o.date_overrides.is_empty()))
         || (j.format < 5 && (j.format == 4) != j.watermark.as_ref().is_some_and(|o| o.jpeg_only))
         || (j.format == 3) != j.items.iter().any(|i| i.motion.is_some())
         || (j.format == 3 && j.watermark.is_some())
@@ -661,7 +689,8 @@ fn load(data: &Path, id: &str) -> Result<Job> {
             != safe_name(
                 n,
                 &if j.watermark.is_some() {
-                    i.path.with_extension("jpg")
+                    i.path
+                        .with_extension(if j.format == 7 { "mp4" } else { "jpg" })
                 } else {
                     i.path.clone()
                 },
@@ -700,7 +729,7 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         if i.derivative.as_ref().is_some_and(|d| {
             d.sha256.len() != 64
                 || !d.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-                || d.bytes > watermark::MAX_INPUT_BYTES
+                || (j.format != 7 && d.bytes > watermark::MAX_INPUT_BYTES)
         }) {
             return Err("水印进度校验无效".into());
         }
@@ -791,6 +820,43 @@ fn publish_photo(
     let Some(options) = &j.watermark else {
         return dir.publish(&i.output, input, &i.sha256, cancel);
     };
+    #[cfg(target_os = "macos")]
+    if j.format == 7 {
+        use std::io::Seek;
+        let movie = watermark::movie::Movie::snapshot(input, &i.path, cancel)?;
+        if digest(
+            fs::File::open(&movie.source).map_err(|e| e.to_string())?,
+            cancel,
+        )?
+        .0 != i.sha256
+        {
+            return Err("录像内容已变化，请重新核对".into());
+        }
+        if let Some(existing) = dir.read(&i.output)? {
+            if let Some(d) = &i.derivative
+                && digest(existing, cancel)?.0 == d.sha256
+            {
+                return Ok(());
+            }
+            return Err("已有视频副本无法核验，已保留原文件".into());
+        }
+        let (mut output, info) = movie.render(
+            options,
+            i.info.as_ref().ok_or("缺少录像水印信息")?,
+            false,
+            cancel,
+        )?;
+        let (hash, bytes) = digest(&mut output, cancel)?;
+        output.rewind().map_err(|e| e.to_string())?;
+        space(dir, bytes)?;
+        j.items[n].derivative = Some(Derivative {
+            sha256: hash.clone(),
+            bytes,
+            info,
+        });
+        save_item(journal, j, n)?;
+        return dir.publish(&i.output, output, &hash, cancel);
+    }
     let bytes = watermark::read_input(input)?;
     if hash_bytes(&bytes) != i.sha256 {
         return Err("源内容已变化，请重新创建水印导出".into());
@@ -875,7 +941,7 @@ pub fn run(
             parent.unchanged()?;
             dir.unchanged()?;
             let input = files::source(&p.job.root, &i.path, &i.identity)?;
-            if p.job.format == 6 {
+            if p.job.format >= 6 {
                 crate::video::check_export(&i.path)?;
             } else if p.job.watermark.is_none() {
                 if capture_motion(&p.job.root, &i.path, cancel)? != i.motion {
@@ -888,7 +954,7 @@ pub fn run(
                     return Err("配对照片已变化，请重新核对导出".into());
                 }
             }
-            if p.job.format != 6 {
+            if p.job.format < 6 {
                 let observation = sidecar::capture(&p.job.root, &i.path, &i.identity);
                 if let Some(e) = observation.error {
                     return Err(e);
@@ -926,7 +992,7 @@ pub fn run(
                     cancel,
                 )?;
             }
-            if p.job.format != 6 && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
+            if p.job.format < 6 && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
                 dir.publish(
                     &format!("{}.xmp", i.output),
                     i.xml.as_bytes(),
@@ -967,7 +1033,7 @@ pub fn run(
     }
     .into();
     if p.job.status == "completed"
-        && p.job.format != 6
+        && p.job.format < 6
         && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only)
     {
         let current_brand = p.job.directory.starts_with("Grove-");

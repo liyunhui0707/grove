@@ -86,7 +86,20 @@ unsafe extern "C" {
         length: *mut usize,
     ) -> *mut u8;
     fn grove_video_free(pointer: *mut u8);
-    fn grove_video_player(paths: *const std::ffi::c_char, index: usize);
+    fn grove_video_player(
+        paths: *const std::ffi::c_char,
+        index: usize,
+        session: *const std::ffi::c_char,
+        auto_advance: bool,
+        context: *mut std::ffi::c_void,
+        event: extern "C" fn(*mut std::ffi::c_void, *const std::ffi::c_char, i32),
+    );
+    fn grove_video_rated(
+        session: *const std::ffi::c_char,
+        id: *const std::ffi::c_char,
+        rating: i32,
+        advance: bool,
+    );
     fn grove_video_close();
 }
 #[derive(serde::Serialize)]
@@ -135,9 +148,56 @@ pub async fn video_card(id: String, state: tauri::State<'_, Arc<AppState>>) -> R
     .await
     .map_err(|e| e.to_string())?
 }
+#[derive(serde::Serialize, Clone)]
+pub struct PlayerEvent {
+    id: String,
+    action: &'static str,
+    rating: Option<i32>,
+}
+#[cfg(target_os = "macos")]
+extern "C" fn player_event(
+    context: *mut std::ffi::c_void,
+    id: *const std::ffi::c_char,
+    value: i32,
+) {
+    let channel = context.cast::<tauri::ipc::Channel<PlayerEvent>>();
+    // The native window owns this channel until its single close notification.
+    if id.is_null() {
+        drop(unsafe { Box::from_raw(channel) });
+        return;
+    }
+    let id = unsafe { std::ffi::CStr::from_ptr(id) }
+        .to_string_lossy()
+        .into_owned();
+    let _ = unsafe { &*channel }.send(PlayerEvent {
+        id,
+        action: match value {
+            -2 => "select",
+            -3 => "advanceOn",
+            -4 => "advanceOff",
+            _ => "rate",
+        },
+        rating: (value >= 0).then_some(value),
+    });
+}
+#[tauri::command]
+pub fn player_rated(session: String, id: String, rating: Option<i32>, advance: bool) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let session = std::ffi::CString::new(session).map_err(|e| e.to_string())?;
+        let id = std::ffi::CString::new(id).map_err(|e| e.to_string())?;
+        unsafe {
+            grove_video_rated(session.as_ptr(), id.as_ptr(), rating.unwrap_or(-1), advance);
+        }
+    }
+    Ok(())
+}
 #[tauri::command]
 pub async fn play_videos(
     ids: Vec<String>,
+    session: String,
+    on_event: tauri::ipc::Channel<PlayerEvent>,
+    auto_advance: bool,
     index: usize,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<()> {
@@ -152,7 +212,7 @@ pub async fn play_videos(
                 if position == index {
                     start = paths.len();
                 }
-                paths.push(path);
+                paths.push(serde_json::json!({"id":id,"path":path}));
             }
             Err(error) if position == index => return Err(error),
             Err(_) => continue,
@@ -162,7 +222,18 @@ pub async fn play_videos(
     {
         let json = std::ffi::CString::new(serde_json::to_vec(&paths).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
-        unsafe { grove_video_player(json.as_ptr(), start) };
+        let session = std::ffi::CString::new(session).map_err(|e| e.to_string())?;
+        let context = Box::into_raw(Box::new(on_event)).cast();
+        unsafe {
+            grove_video_player(
+                json.as_ptr(),
+                start,
+                session.as_ptr(),
+                auto_advance,
+                context,
+                player_event,
+            )
+        };
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]

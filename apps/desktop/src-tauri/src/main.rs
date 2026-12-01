@@ -1828,7 +1828,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             application_info,
-            video::video_card, video::play_videos, video::reveal_video, video::close_video_player,
+            video::video_card, video::play_videos,
+            video::player_rated, video::reveal_video, video::close_video_player,
             record_startup_stage,
             register_style_exit_guard,
             resolve_style_exit,

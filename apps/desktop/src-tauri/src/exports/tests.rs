@@ -1579,3 +1579,176 @@ fn video_ratings_are_local_and_original_exports_resume_without_photo_sidecars() 
         );
     }
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires local ffmpeg/ffprobe and the macOS video encoder"]
+fn movie_watermark_preserves_audio_orientation_and_resumes_verified_mp4() {
+    use std::process::Command;
+    fn tool(name: &str, args: &[&str]) -> Vec<u8> {
+        let out = Command::new(name).args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (c, roots, folder, _) = fixture(&base);
+    let data = base.join("data");
+    let out = base.join("output");
+    let raw = base.join("generated.mov");
+    tool(
+        "ffmpeg",
+        &[
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=blue:s=640x360:r=25:d=1",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            raw.to_str().unwrap(),
+        ],
+    );
+    let clip = roots[&folder].join("portrait.mov");
+    tool(
+        "ffmpeg",
+        &[
+            "-v",
+            "error",
+            "-display_rotation",
+            "90",
+            "-i",
+            raw.to_str().unwrap(),
+            "-c",
+            "copy",
+            "-metadata",
+            "creation_time=2025-03-01T17:15:00Z",
+            "-metadata",
+            "location=+39.9075+116.3972/",
+            clip.to_str().unwrap(),
+        ],
+    );
+    let bytes = fs::read(&clip).unwrap();
+    let id = c
+        .upsert(folder, &clip, &imaging::identity(&clip).unwrap(), None)
+        .unwrap()
+        .0;
+    let selected = [Target {
+        id: id.clone(),
+        revision: c.location(&id).unwrap().2,
+    }];
+    let mut opts = crate::watermark::Options {
+        city_overrides: Some(Default::default()),
+        size_percent: 5.,
+        ..Default::default()
+    };
+    let preview = preview_watermark(&c, &roots, &id, &opts).unwrap();
+    assert_eq!((preview.export_width, preview.export_height), (360, 640));
+    assert_eq!(preview.info.source.text, "2025-03-01 北京");
+    opts.date_overrides.insert(id.clone(), String::new());
+    opts.city_overrides
+        .as_mut()
+        .unwrap()
+        .insert(id.clone(), String::new());
+    assert!(
+        preview_watermark(&c, &roots, &id, &opts)
+            .unwrap()
+            .info
+            .source
+            .text
+            .is_empty()
+    );
+    opts.date_overrides.insert(id.clone(), "2025-03-02".into());
+    opts.city_overrides
+        .as_mut()
+        .unwrap()
+        .insert(id.clone(), "上海".into());
+    let plan = prepare_watermark(&c, &roots, folder, &selected, &out, &data, &opts).unwrap();
+    let saved = review(&plan);
+    assert_eq!(saved.kind, "videoWatermark");
+    assert_eq!(saved.items[0].caption.as_deref(), Some("2025-03-02 上海"));
+    let cancelled = AtomicBool::new(false);
+    let partial = run(
+        plan,
+        &data,
+        &cancelled,
+        |_| {},
+        || {
+            cancelled.store(true, Ordering::SeqCst);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(partial.status, "cancelled", "{:?}", partial.items[0].error);
+    assert!(
+        partial.items[0].error.is_none(),
+        "{:?}",
+        partial.items[0].error
+    );
+    let plan = resume(&c, &roots, folder, &saved.id, &out, &data).unwrap();
+    let done = execute(plan, &data, &AtomicBool::new(false));
+    assert_eq!(done.status, "completed", "{:?}", done.items[0].error);
+    let output = Path::new(&done.destination).join(&done.items[0].output);
+    let p = output.to_str().unwrap();
+    let streams: serde_json::Value = serde_json::from_slice(&tool(
+        "ffprobe",
+        &["-v", "error", "-show_streams", "-of", "json", p],
+    ))
+    .unwrap();
+    let tracks = streams["streams"].as_array().unwrap();
+    let picture = tracks.iter().find(|t| t["codec_type"] == "video").unwrap();
+    assert_eq!(
+        (picture["width"].as_u64(), picture["height"].as_u64()),
+        (Some(360), Some(640))
+    );
+    assert!(tracks.iter().any(|t| t["codec_type"] == "audio"
+        && t["duration"].as_str().unwrap().parse::<f64>().unwrap() > 0.9));
+    for time in ["0.08", "0.80"] {
+        let pixels = tool(
+            "ffmpeg",
+            &[
+                "-v",
+                "error",
+                "-ss",
+                time,
+                "-i",
+                p,
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-an",
+                "-",
+            ],
+        );
+        assert_eq!(pixels.len(), 360 * 640 * 3);
+        let white = |rgb: &[u8; 3]| rgb[0] > 150 && rgb[1] > 150;
+        assert!(
+            pixels[560 * 360 * 3..]
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|c| white(c))
+                .count()
+                > 25
+        );
+        assert!(!pixels[..560 * 360 * 3].as_chunks::<3>().0.iter().any(white));
+    }
+    assert_eq!(bytes, fs::read(clip).unwrap());
+    assert_eq!(fs::read_dir(done.destination).unwrap().count(), 1);
+}

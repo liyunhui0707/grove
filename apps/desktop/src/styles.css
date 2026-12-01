@@ -918,6 +918,7 @@ nav {
   gap: 5px;
 }
 .nav-item {
+  width: 100%;
   border: 0;
   background: transparent;
   display: flex;
@@ -2559,76 +2560,8 @@ select {
   line-height: 1.65;
 }
 
-.video-library {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  flex-direction: column;
-  padding: 16px 24px;
-}
-nav[hidden],
-.video-library[hidden] {
-  display: none;
-}
-.video-tools,
-.video-tile > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.video-tools {
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-}
-.video-tools h1 {
-  font-size: 1.1rem;
-  margin-right: auto;
-}
-.video-scroll {
-  overflow: auto;
-  flex: 1;
-  min-height: 0;
-}
-.video-row {
-  display: grid;
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  gap: 12px;
-}
-.video-tile {
-  min-width: 0;
-  padding: 3px;
-}
-.video-tile label {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  flex: 1;
-}
-.video-tile input {
-  margin-right: 6px;
-}
-.video-play {
-  position: relative;
-  display: block;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-}
-.video-play > svg {
-  position: absolute;
-  left: 9px;
-  bottom: 10px;
-  color: white;
-  filter: drop-shadow(0 1px 2px black);
-}
 .video-cover {
-  height: 140px;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2637,6 +2570,29 @@ nav[hidden],
   color: #b8c6b3;
   border-radius: 9px;
   overflow: hidden;
+}
+.clip-play {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #172016c9;
+  color: white;
+}
+.video-compare {
+  padding: 0;
+}
+.video-compare .video-cover {
+  width: 100%;
+}
+.nav-item.nav-child {
+  padding-left: 30px;
+  min-height: 32px;
+  font-size: 12px;
 }
 .video-cover img {
   width: 100%;

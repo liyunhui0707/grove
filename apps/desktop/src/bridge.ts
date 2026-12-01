@@ -135,7 +135,7 @@ export type ExportReport = {
   verified: number;
   items: ExportRow[];
   message: string | null;
-  kind: 'copy' | 'watermark' | 'video';
+  kind: 'copy' | 'watermark' | 'video' | 'videoWatermark';
   watermark: WatermarkOptions | null;
 };
 export type PreparationProgress = {
@@ -152,7 +152,23 @@ const progressChannel = (onProgress: (p: PreparationProgress) => void) => {
 export const bridge = {
   videoCard: (id: string) =>
     invoke<{ seconds: number; poster: string | null }>('video_card', { id }),
-  playVideos: (ids: string[], index: number) => invoke<void>('play_videos', { ids, index }),
+  playVideos: (
+    ids: string[],
+    index: number,
+    session: string,
+    autoAdvance: boolean,
+    onEvent: (event: {
+      id: string;
+      action: 'select' | 'rate' | 'advanceOn' | 'advanceOff';
+      rating: Rating;
+    }) => void,
+  ) => {
+    const channel = new Channel<Parameters<typeof onEvent>[0]>();
+    channel.onmessage = onEvent;
+    return invoke<void>('play_videos', { ids, index, session, autoAdvance, onEvent: channel });
+  },
+  playerRated: (session: string, id: string, rating: Rating | -2, advance: boolean) =>
+    invoke<void>('player_rated', { session, id, rating, advance }),
   closeVideo: () => invoke<void>('close_video_player'),
   revealVideo: (id: string) => invoke<void>('reveal_video', { id }),
   registerStyleExitGuard: (onRequest: (token: number) => void) => {

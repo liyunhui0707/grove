@@ -293,6 +293,8 @@ mod cities;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
+pub(crate) mod movie;
+#[cfg(target_os = "macos")]
 pub use macos::{inspect, render, render_planned};
 #[cfg(not(target_os = "macos"))]
 pub fn inspect(_: &[u8], _: &Options) -> Result<Info> {

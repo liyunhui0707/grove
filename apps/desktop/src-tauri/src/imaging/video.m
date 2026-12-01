@@ -46,19 +46,27 @@ unsigned char *grove_video_card(const char *path, double *seconds,
 }
 void grove_video_free(unsigned char *p) { free(p); }
 
+typedef void (*PlayerEvent)(void *, const char *, int);
 @interface GroveVideoPlayer : NSWindowController <NSWindowDelegate>
-@property NSArray<NSString *> *paths;
+@property NSArray<NSDictionary *> *paths;
+@property NSString *session;
+@property id keyMonitor;
+@property void *context;
+@property PlayerEvent event;
+
 @property NSInteger index;
 @property AVPlayerView *viewer;
 @property NSTextField *message;
+@property NSButton *advance;
 @property NSButton *previous;
 @property NSButton *next;
 @end
 static GroveVideoPlayer *currentPlayer;
 @implementation GroveVideoPlayer
 - (void)loadClip {
+  self.event(self.context, [self.paths[self.index][@"id"] UTF8String], -2);
   [self.viewer.player pause];
-  NSURL *url = [NSURL fileURLWithPath:self.paths[self.index]];
+  NSURL *url = [NSURL fileURLWithPath:self.paths[self.index][@"path"]];
   AVURLAsset *asset = localAsset(url);
   self.window.title = url.lastPathComponent;
   self.previous.enabled = self.index > 0;
@@ -87,14 +95,66 @@ static GroveVideoPlayer *currentPlayer;
     [self loadClip];
   }
 }
+- (void)pickRating:(NSSegmentedControl *)sender {
+  NSInteger choice = sender.selectedSegment;
+  if (choice >= 0)
+    self.event(self.context, [self.paths[self.index][@"id"] UTF8String],
+               choice == 6 ? -1 : (int)choice);
+}
+- (void)changeAdvance:(NSButton *)sender {
+  self.event(self.context, [self.paths[self.index][@"id"] UTF8String],
+             sender.state == NSControlStateValueOn ? -3 : -4);
+}
 - (void)reveal:(id)sender {
   [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[
-    [NSURL fileURLWithPath:self.paths[self.index]]
+    [NSURL fileURLWithPath:self.paths[self.index][@"path"]]
   ]];
+}
+- (NSEvent *)handleKey:(NSEvent *)event {
+  if ((event.window != self.window && event.window != self.viewer.window) ||
+      (event.modifierFlags &
+       (NSEventModifierFlagCommand | NSEventModifierFlagControl |
+        NSEventModifierFlagOption)))
+    return event;
+  NSString *key = event.charactersIgnoringModifiers.lowercaseString;
+  if (key.length != 1)
+    return event;
+  unichar c = [key characterAtIndex:0];
+  if (c == 27) {
+    [self close];
+    return nil;
+  }
+  if (c == NSLeftArrowFunctionKey || c == NSRightArrowFunctionKey) {
+    if (!event.isARepeat) {
+      if (c == NSLeftArrowFunctionKey)
+        [self previousClip:nil];
+      else
+        [self nextClip:nil];
+    }
+  } else if (c == ' ') {
+    if (!event.isARepeat) {
+      if (self.viewer.player.rate)
+        [self.viewer.player pause];
+      else
+        [self.viewer.player play];
+    }
+  } else if ((c >= '0' && c <= '5') || c == 'u') {
+    if (!event.isARepeat)
+      self.event(self.context, [self.paths[self.index][@"id"] UTF8String],
+                 c == 'u' ? -1 : c - '0');
+  } else
+    return event;
+  return nil;
 }
 - (void)windowWillClose:(NSNotification *)notification {
   [self.viewer.player pause];
   self.viewer.player = nil;
+  if (self.keyMonitor)
+    [NSEvent removeMonitor:self.keyMonitor];
+  self.keyMonitor = nil;
+  if (self.context)
+    self.event(self.context, NULL, 0);
+  self.context = NULL;
   if (currentPlayer == self)
     currentPlayer = nil;
 }
@@ -104,7 +164,27 @@ void grove_video_close(void) {
     [currentPlayer close];
   });
 }
-void grove_video_player(const char *json, size_t index) {
+void grove_video_rated(const char *session, const char *id, int rating,
+                       bool advance) {
+  NSString *token = @(session), *clip = @(id);
+  dispatch_async(dispatch_get_main_queue(), ^{
+    GroveVideoPlayer *p = currentPlayer;
+    if (![p.session isEqual:token] || ![p.paths[p.index][@"id"] isEqual:clip])
+      return;
+    if (rating == -2) {
+      p.message.stringValue = @"评分未保存，请查看资料库提示";
+      return;
+    }
+    p.message.stringValue =
+        rating < 0 ? @"已恢复未评分"
+                   : [NSString stringWithFormat:@"已保存 · %d 分", rating];
+    if (advance && p.advance.state == NSControlStateValueOn)
+      [p nextClip:nil];
+  });
+}
+void grove_video_player(const char *json, size_t index, const char *session,
+                        bool autoAdvance, void *context, PlayerEvent callback) {
+  NSString *token = @(session);
   NSData *data = [[NSString stringWithUTF8String:json]
       dataUsingEncoding:NSUTF8StringEncoding];
   NSArray *paths = [NSJSONSerialization JSONObjectWithData:data
@@ -124,8 +204,19 @@ void grove_video_player(const char *json, size_t index) {
     currentPlayer = p;
     w.delegate = p;
     w.releasedWhenClosed = NO;
-    w.minSize = NSMakeSize(520, 320);
+    w.minSize = NSMakeSize(660, 320);
     p.paths = paths;
+    p.context = context;
+    p.event = callback;
+    p.session = token;
+    __weak GroveVideoPlayer *weakPlayer = p;
+    p.keyMonitor = [NSEvent
+        addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                                     handler:^NSEvent *(NSEvent *event) {
+                                       GroveVideoPlayer *player = weakPlayer;
+                                       return player ? [player handleKey:event]
+                                                     : event;
+                                     }];
     p.index = index;
     p.viewer = [AVPlayerView new];
     p.viewer.controlsStyle = AVPlayerViewControlsStyleFloating;
@@ -136,11 +227,33 @@ void grove_video_player(const char *json, size_t index) {
                                 target:p
                                 action:@selector(nextClip:)];
     p.message = [NSTextField labelWithString:@""];
+    NSTextField *hint = [NSTextField
+        labelWithString:@"空格 播放/暂停   ← → 切换   0–5 评分   U 清除"];
+    hint.textColor = NSColor.secondaryLabelColor;
+    hint.font = [NSFont systemFontOfSize:11];
     NSButton *finder = [NSButton buttonWithTitle:@"在 Finder 中显示"
                                           target:p
                                           action:@selector(reveal:)];
-    NSStackView *bar = [NSStackView
-        stackViewWithViews:@[ p.previous, p.next, p.message, finder ]];
+    NSStackView *transport = [NSStackView
+        stackViewWithViews:@[ p.previous, p.next, p.message, hint, finder ]];
+    NSSegmentedControl *ratings = [NSSegmentedControl
+        segmentedControlWithLabels:@[
+          @"0", @"1", @"2", @"3", @"4", @"5", @"清除"
+        ]
+                      trackingMode:NSSegmentSwitchTrackingMomentary
+                            target:p
+                            action:@selector(pickRating:)];
+    ratings.accessibilityLabel = @"当前视频评分";
+    p.advance = [NSButton checkboxWithTitle:@"评分后下一段"
+                                     target:p
+                                     action:@selector(changeAdvance:)];
+    p.advance.state =
+        autoAdvance ? NSControlStateValueOn : NSControlStateValueOff;
+    NSStackView *scores = [NSStackView stackViewWithViews:@[
+      [NSTextField labelWithString:@"评分"], ratings, p.advance
+    ]];
+    NSStackView *bar = [NSStackView stackViewWithViews:@[ transport, scores ]];
+    bar.orientation = NSUserInterfaceLayoutOrientationVertical;
     NSView *content = w.contentView;
     for (NSView *view in @[ p.viewer, bar ]) {
       view.translatesAutoresizingMaskIntoConstraints = NO;

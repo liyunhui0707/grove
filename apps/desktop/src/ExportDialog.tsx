@@ -203,12 +203,12 @@ export function ExportDialog({
             <X size={18} />
           </button>
         </div>
-        {!video && <ExportTabs disabled={busy} onSwitch={onSwitch} />}
+        <ExportTabs disabled={busy} onSwitch={onSwitch} />
         <p className="dialog-intro">
           {resuming ? '上次导出清单' : scope} · {folder.name} ·{' '}
           {report?.items.length ?? selection.length} {video ? '段视频' : '张照片'}
         </p>
-        {!resuming && selection.some((asset) => companionLabel(asset)) && (
+        {!video && !resuming && selection.some((asset) => companionLabel(asset)) && (
           <p className="batch-review-note" role="note" aria-label="关联资源保护">
             同目录同名且标识一致的 Live Photo 将连同 MOV 复制。缺件、配对不明或含 RAW
             时会提示核对；也可选择静态水印 JPEG。
@@ -352,6 +352,7 @@ export function ExportDialog({
         </div>
         {report?.status === 'completed' && !prepared && !busy ? (
           <ExportCompletion
+            video={video}
             folderId={folder.id}
             id={report.id}
             count={report.verified}
