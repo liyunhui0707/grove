@@ -1,3 +1,13 @@
+# Grove 0.16.1 · 从照片和视频示例开始
+
+[下载 Apple 芯片 Mac 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.1/Grove-0.16.1-macOS-arm64.dmg)。打开 DMG，把 Grove 拖入 Applications，再从「应用程序」启动。
+
+- 点「体验示例图库」即可离线浏览 24 张照片、播放一段四秒短片，也可以用数字键给短片评分。再次打开会复用已有示例。
+- 点「打开媒体文件夹」，即可选择同时存有照片和视频的目录。
+- 安装包附有一页中文首次安装图解。此技术预发布未经 Apple 公证。如果 macOS 首次打开时提示无法验证 Grove，请核实来源，再按图解到「隐私与安全」中确认。[查看图解](https://github.com/liyunhui0707/grove/blob/v0.16.1/docs/first-install.pdf)
+
+更新已有安装前，请备份资料库、正常退出 Grove 并保留旧 App，再替换「应用程序」中的 Grove。
+
 # Grove 0.16.0 · 照片与视频统一挑选
 
 [下载 Apple 芯片 Mac 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.0/Grove-0.16.0-macOS-arm64.dmg)。打开后把 Grove 拖入 Applications，再从「应用程序」启动。首次使用可选「体验示例图库」或打开自己的媒体文件夹。无需账号或另装运行环境。
