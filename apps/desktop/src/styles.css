@@ -2657,6 +2657,30 @@ select {
   box-shadow: 0 0 0 200vmax #0008;
   cursor: move;
 }
+.crop-rotate {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid #ffffff90;
+  border-radius: 50%;
+  color: #fff;
+  background: #141915d9;
+  cursor: pointer;
+}
+.crop-rotate:hover {
+  background: #141915;
+}
+.crop-rotate:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.crop-selection .crop-rotate {
+  position: absolute;
+  right: 15px;
+  bottom: 15px;
+}
 .crop-handle {
   position: absolute;
   width: 12px;

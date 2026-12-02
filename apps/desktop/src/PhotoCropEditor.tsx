@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
+import { RotateCw } from 'lucide-react';
 import type { PhotoCrop } from './bridge';
 import {
   anchoredCrop,
@@ -90,6 +91,31 @@ export function PhotoCropEditor({
     const next = anchoredCrop(anchor, corner, width, height, ratio);
     if (next) setCrop(next);
   };
+  const nextRatio = ratio === '3:2' ? '2:3' : '3:2';
+  const rotateLabel = nextRatio === '3:2' ? '旋转裁剪框为横向 3∶2' : '旋转裁剪框为纵向 2∶3';
+  // Keep the drag handles accessible when the displayed frame is smaller than the control.
+  const fitsButton = (Math.min(crop.width, crop.height) * imageWidth) / width >= 60;
+  const rotateButton = (
+    <button
+      type="button"
+      className="crop-rotate"
+      title={rotateLabel}
+      aria-label={rotateLabel}
+      disabled={
+        !loaded ||
+        failed ||
+        width < (nextRatio === '3:2' ? 3 : 2) ||
+        height < (nextRatio === '3:2' ? 2 : 3)
+      }
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={() => {
+        setRatio(nextRatio);
+        setCrop(centeredCrop(width, height, nextRatio, crop));
+      }}
+    >
+      <RotateCw size={17} aria-hidden="true" />
+    </button>
+  );
   return (
     <div
       className="crop-editor"
@@ -167,6 +193,7 @@ export function PhotoCropEditor({
                 height: `${(100 * crop.height) / height}%`,
               }}
             >
+              {fitsButton && rotateButton}
               {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => (
                 <i key={corner} data-action={corner} className={`crop-handle ${corner}`} />
               ))}
@@ -175,27 +202,13 @@ export function PhotoCropEditor({
         </div>
       </div>
       <div className="crop-toolbar">
-        <label>
-          裁剪比例{' '}
-          <select
-            aria-label="裁剪比例（宽比高）"
-            value={ratio}
-            onChange={(e) => {
-              const next = e.target.value as Ratio;
-              setRatio(next);
-              setCrop(centeredCrop(width, height, next, crop));
-            }}
-          >
-            <option value="3:2">横向 3∶2</option>
-            <option value="2:3">纵向 2∶3</option>
-          </select>
-        </label>
+        {!fitsButton && rotateButton}
         <span>
           {!crop.width
             ? '照片太小，无法按此比例裁剪'
             : failed
               ? '原图预览载入失败'
-              : `${crop.width} × ${crop.height} px`}
+              : `${ratio} · ${crop.width} × ${crop.height} px`}
         </span>
         <button className="button subtle" onClick={onCancel}>
           取消裁剪

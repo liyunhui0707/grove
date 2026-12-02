@@ -564,9 +564,21 @@ test('photo crop maps the drawn area to source pixels and can return to full fra
   const apply = dialog.getByRole('button', { name: '应用裁剪' });
   await expect(apply).toBeEnabled();
   const frame = dialog.getByRole('group', { name: /^裁剪框/ });
-  const ratio = dialog.getByLabel('裁剪比例（宽比高）');
-  await expect(ratio).toHaveValue('3:2');
-  await ratio.selectOption('2:3');
+  const selection = dialog.locator('.crop-selection');
+  const portrait = selection.getByRole('button', { name: '旋转裁剪框为纵向 2∶3' });
+  const landscape = selection.getByRole('button', { name: '旋转裁剪框为横向 3∶2' });
+  const original = (await selection.boundingBox())!;
+  await portrait.click();
+  await expect(landscape).toBeVisible();
+  await expect
+    .poll(async () => {
+      const box = (await selection.boundingBox())!;
+      return box.width / box.height;
+    })
+    .toBeCloseTo(2 / 3, 2);
+  const turned = (await selection.boundingBox())!;
+  expect(Math.abs(original.x + original.width / 2 - turned.x - turned.width / 2)).toBeLessThan(1);
+  expect(Math.abs(original.y + original.height / 2 - turned.y - turned.height / 2)).toBeLessThan(1);
   await frame.hover({ trial: true });
   const box = (await frame.boundingBox())!;
   await frame.dragTo(frame, {
@@ -576,7 +588,7 @@ test('photo crop maps the drawn area to source pixels and can return to full fra
   const size = dialog.locator('.crop-toolbar span');
   const before = (await size.innerText()).match(/(\d+) × (\d+)/)!;
   await frame.press('Shift+ArrowLeft');
-  await expect(size).toHaveText(`${Number(before[1]) - 2} × ${Number(before[2]) - 3} px`);
+  await expect(size).toHaveText(`2:3 · ${Number(before[1]) - 2} × ${Number(before[2]) - 3} px`);
   await apply.click();
   await choose.click();
   const crop = await page.evaluate(() => (window as any).__wm.plans.at(-1).crops['generated-one']);
@@ -584,11 +596,24 @@ test('photo crop maps the drawn area to source pixels and can return to full fra
   expect(crop.width * 3).toBe(crop.height * 2);
   expect(crop.height).toBeGreaterThan(1600);
   await dialog.getByRole('button', { name: '调整裁剪框' }).click();
-  await expect(ratio).toHaveValue('2:3');
-  await ratio.selectOption('3:2');
+  await landscape.press('Enter');
+  await expect(portrait).toBeVisible();
   await dialog.getByRole('button', { name: '取消裁剪' }).click();
   await dialog.getByRole('button', { name: '恢复整张' }).click();
   await choose.click();
   expect(await page.evaluate(() => (window as any).__wm.plans.at(-1).crops)).toEqual({});
   await expect(dialog.getByLabel('当前照片水印日期')).toHaveValue('2023-09-16');
+});
+
+test('a tiny crop keeps rotation reachable without covering the handles', async ({ page }) => {
+  await mock(page);
+  const dialog = await open(page);
+  await dialog.getByRole('button', { name: '裁剪照片' }).click();
+  await expect(dialog.getByRole('button', { name: '应用裁剪' })).toBeEnabled();
+  const frame = dialog.getByRole('group', { name: /^裁剪框/ });
+  await frame.dragTo(frame, { sourcePosition: { x: 3, y: 3 }, targetPosition: { x: 15, y: 11 } });
+  const toolbar = dialog.locator('.crop-toolbar');
+  await toolbar.getByRole('button', { name: '旋转裁剪框为纵向 2∶3' }).click();
+  await expect(toolbar.getByRole('button', { name: '旋转裁剪框为横向 3∶2' })).toBeEnabled();
+  await expect(dialog.locator('.crop-selection .crop-handle')).toHaveCount(4);
 });
