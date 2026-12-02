@@ -245,7 +245,7 @@ fn line(text: &str, size: f64, font: &str) -> Result<CFType> {
     }
     Ok(line)
 }
-fn jpeg(image: &CGImage, quality: u8) -> Result<Vec<u8>> {
+fn encode_jpeg(image: &CGImage, quality: u8) -> Result<CFData> {
     let raw = unsafe { CFDataCreateMutable(ptr::null(), 0) };
     if raw.is_null() {
         return Err("无法分配JPEG输出".into());
@@ -269,10 +269,20 @@ fn jpeg(image: &CGImage, quality: u8) -> Result<Vec<u8>> {
     if !unsafe { CGImageDestinationFinalize(dest.as_CFTypeRef()) } {
         return Err("JPEG编码失败".into());
     }
-    if data.len() as u64 > MAX_INPUT_BYTES {
-        return Err("水印JPEG超过32MiB输出上限".into());
+    Ok(data)
+}
+
+fn cropped_jpeg(image: &CGImage, mut quality: u8, limit: u64) -> Result<Vec<u8>> {
+    loop {
+        let data = encode_jpeg(image, quality)?;
+        if data.len() as u64 <= limit {
+            return Ok(data.bytes().to_vec());
+        }
+        if quality == 1 {
+            return Err("裁剪 JPEG 无法压缩至大小上限".into());
+        }
+        quality = quality.saturating_sub(5).max(1);
     }
-    Ok(data.bytes().to_vec())
 }
 pub fn render(bytes: &[u8], options: &Options, preview: Option<u32>) -> Result<Rendered> {
     render_image(bytes, options, preview, None)
@@ -295,12 +305,11 @@ fn render_image(
         return Err("水印预览尺寸无效".into());
     }
     let crop = o.frame(info.width, info.height)?;
-    let (export_width, export_height) =
-        super::output_dimensions(crop.width, crop.height, o.output_max_edge);
+    let (export_width, export_height) = o.frame_dimensions(crop, o.output_max_edge);
     let max = preview
         .unwrap_or(export_width.max(export_height))
         .min(export_width.max(export_height));
-    let (out_w, out_h) = super::output_dimensions(crop.width, crop.height, Some(max));
+    let (out_w, out_h) = o.frame_dimensions(crop, Some(max));
     // Decode enough of the full frame to deliver the requested crop resolution.
     let full_edge = info.width.max(info.height);
     let decode_edge = ((u64::from(full_edge) * u64::from(max))
@@ -434,7 +443,15 @@ fn render_image(
     }
     let output = context.create_image().ok_or("无法生成水印画面")?;
     Ok(Rendered {
-        jpeg: jpeg(&output, o.jpeg_quality)?,
+        jpeg: if o.fixed_crop() {
+            cropped_jpeg(&output, o.jpeg_quality, MAX_CROPPED_JPEG_BYTES)?
+        } else {
+            let data = encode_jpeg(&output, o.jpeg_quality)?;
+            if data.len() as u64 > MAX_INPUT_BYTES {
+                return Err("水印JPEG超过32MiB输出上限".into());
+            }
+            data.bytes().to_vec()
+        },
         info: RenderInfo {
             source: info,
             output_width: width as u32,
@@ -443,4 +460,28 @@ fn render_image(
             font_size,
         },
     })
+}
+
+#[cfg(test)]
+#[test]
+fn cropped_jpeg_checks_encoded_bytes_and_only_recompresses_when_needed() {
+    let bytes = super::tests::fixture(600, 400, 1, None);
+    let (_data, source, _props) = source(&bytes).unwrap();
+    let attrs = CFDictionary::from_CFType_pairs(&[(
+        key(unsafe { kCGImageSourceCreateThumbnailFromImageAlways }),
+        CFBoolean::true_value().as_CFType(),
+    )]);
+    let raw = unsafe {
+        CGImageSourceCreateThumbnailAtIndex(source.as_CFTypeRef(), 0, attrs.as_concrete_TypeRef())
+    };
+    assert!(!raw.is_null());
+    let image = unsafe { CGImage::from_ptr(raw) };
+    let preferred = encode_jpeg(&image, 98).unwrap();
+    let size = preferred.len() as u64;
+    assert_eq!(cropped_jpeg(&image, 98, size).unwrap(), preferred.bytes());
+    let smaller = cropped_jpeg(&image, 98, size - 1).unwrap();
+    assert!((smaller.len() as u64) < size);
+    let decoded = image::load_from_memory(&smaller).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (600, 400));
+    assert!(cropped_jpeg(&image, 98, 10).is_err());
 }

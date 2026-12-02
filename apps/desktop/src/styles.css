@@ -2689,6 +2689,7 @@ select {
   cursor: nesw-resize;
 }
 .crop-toolbar {
+  flex-wrap: wrap;
   padding: 6px 10px;
   justify-content: flex-end;
   font-size: 12px;

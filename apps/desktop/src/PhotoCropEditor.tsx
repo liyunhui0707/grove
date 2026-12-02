@@ -1,9 +1,16 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import type { PhotoCrop } from './bridge';
+import {
+  anchoredCrop,
+  centeredCrop,
+  clamp,
+  defaultRatio,
+  resizeByStep,
+  type Ratio,
+} from './photo-crop';
 
 type Point = { x: number; y: number };
 type Action = 'draw' | 'move' | 'nw' | 'ne' | 'sw' | 'se';
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export function PhotoCropEditor({
   src,
@@ -20,14 +27,10 @@ export function PhotoCropEditor({
   onApply: (crop: PhotoCrop) => void;
   onCancel: () => void;
 }) {
-  const [crop, setCrop] = useState<PhotoCrop>(
-    initial ?? {
-      x: Math.floor(width / 8),
-      y: Math.floor(height / 8),
-      width: Math.max(1, Math.round(width * 0.75)),
-      height: Math.max(1, Math.round(height * 0.75)),
-    },
+  const [ratio, setRatio] = useState<Ratio>(() =>
+    defaultRatio(initial?.width ?? width, initial?.height ?? height),
   );
+  const [crop, setCrop] = useState(() => centeredCrop(width, height, ratio, initial));
   const surface = useRef<HTMLDivElement>(null);
   const [imageWidth, setImageWidth] = useState(0);
   useLayoutEffect(() => {
@@ -73,13 +76,19 @@ export function PhotoCropEditor({
             x: action.endsWith('w') ? original.x + original.width : original.x,
             y: action.startsWith('n') ? original.y + original.height : original.y,
           };
-    if (end.x !== anchor.x && end.y !== anchor.y)
-      setCrop({
-        x: Math.min(anchor.x, end.x),
-        y: Math.min(anchor.y, end.y),
-        width: Math.abs(end.x - anchor.x),
-        height: Math.abs(end.y - anchor.y),
-      });
+    // A handle has a hit area. Preserve the initial offset within it.
+    const corner =
+      action === 'draw'
+        ? end
+        : {
+            x: (action.endsWith('w') ? original.x : original.x + original.width) + end.x - start.x,
+            y:
+              (action.startsWith('n') ? original.y : original.y + original.height) +
+              end.y -
+              start.y,
+          };
+    const next = anchoredCrop(anchor, corner, width, height, ratio);
+    if (next) setCrop(next);
   };
   return (
     <div
@@ -107,11 +116,7 @@ export function PhotoCropEditor({
             e.stopPropagation();
             setCrop((c) =>
               e.shiftKey
-                ? {
-                    ...c,
-                    width: clamp(c.width + dx, 1, width - c.x),
-                    height: clamp(c.height + dy, 1, height - c.y),
-                  }
+                ? resizeByStep(c, dx + dy, width, height, ratio)
                 : {
                     ...c,
                     x: clamp(c.x + dx, 0, width - c.width),
@@ -128,6 +133,7 @@ export function PhotoCropEditor({
               start: point(e),
               original: crop,
             };
+            e.currentTarget.focus();
             e.currentTarget.setPointerCapture(e.pointerId);
             e.preventDefault();
           }}
@@ -150,7 +156,7 @@ export function PhotoCropEditor({
             onLoad={() => setLoaded(true)}
             onError={() => setFailed(true)}
           />
-          {loaded && (
+          {loaded && crop.width > 0 && (
             <div
               className="crop-selection"
               data-action="move"
@@ -169,13 +175,34 @@ export function PhotoCropEditor({
         </div>
       </div>
       <div className="crop-toolbar">
-        <span>{failed ? '原图预览载入失败' : `${crop.width} × ${crop.height} px`}</span>
+        <label>
+          裁剪比例{' '}
+          <select
+            aria-label="裁剪比例（宽比高）"
+            value={ratio}
+            onChange={(e) => {
+              const next = e.target.value as Ratio;
+              setRatio(next);
+              setCrop(centeredCrop(width, height, next, crop));
+            }}
+          >
+            <option value="3:2">横向 3∶2</option>
+            <option value="2:3">纵向 2∶3</option>
+          </select>
+        </label>
+        <span>
+          {!crop.width
+            ? '照片太小，无法按此比例裁剪'
+            : failed
+              ? '原图预览载入失败'
+              : `${crop.width} × ${crop.height} px`}
+        </span>
         <button className="button subtle" onClick={onCancel}>
           取消裁剪
         </button>
         <button
           className="button primary"
-          disabled={!loaded || failed}
+          disabled={!loaded || failed || !crop.width}
           onClick={() => onApply(crop)}
         >
           应用裁剪

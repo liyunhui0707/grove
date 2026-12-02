@@ -441,3 +441,39 @@ fn sharing_resize_is_oriented_bounded_and_never_upscales() {
         );
     }
 }
+
+#[test]
+fn fixed_crops_keep_exact_ratios_at_share_sizes_and_old_jobs_keep_their_frame() {
+    for (w, h) in [(4500, 3000), (3000, 4500)] {
+        let crop = Crop {
+            x: 0,
+            y: 0,
+            width: w,
+            height: h,
+        };
+        let o = Options {
+            photo_crop: Some(crop),
+            ..Default::default()
+        };
+        assert_eq!(o.frame(w, h).unwrap(), crop);
+        for edge in [2048, 4096] {
+            let (a, b) = o.frame_dimensions(crop, Some(edge));
+            assert_eq!(a * h, b * w);
+            assert_eq!(a.max(b), edge / 3 * 3);
+        }
+    }
+    let crop = Crop {
+        x: 0,
+        y: 0,
+        width: 421,
+        height: 560,
+    };
+    let mut o = Options {
+        photo_crop: Some(crop),
+        ..Default::default()
+    };
+    assert!(o.frame(600, 900).is_err());
+    o.legacy_crop = true;
+    assert_eq!(o.frame(600, 900).unwrap(), crop);
+    assert_eq!(o.frame_dimensions(crop, None), (421, 560));
+}

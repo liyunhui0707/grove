@@ -1777,7 +1777,7 @@ fn cropped_watermark_resumes_with_source_caption_and_independent_full_frame() {
         x: 105,
         y: 180,
         width: 420,
-        height: 560,
+        height: 630,
     };
     let id = &targets[0].id;
     let options = Options {
@@ -1786,11 +1786,11 @@ fn cropped_watermark_resumes_with_source_caption_and_independent_full_frame() {
         ..Default::default()
     };
     let preview = preview_watermark(&catalog, &roots, id, &options).unwrap();
-    assert_eq!((preview.export_width, preview.export_height), (420, 560));
+    assert_eq!((preview.export_width, preview.export_height), (420, 630));
     assert_eq!(preview.info.source.text, "2023-09-16 首尔特别市");
     let bounds = preview.info.bounds.unwrap();
     assert!(bounds.x > 210. && bounds.x + bounds.width < 420.);
-    assert!(bounds.y > 280. && bounds.y + bounds.height < 560.);
+    assert!(bounds.y > 280. && bounds.y + bounds.height < 630.);
     let plan = prepare_watermark(
         &catalog,
         &roots,
@@ -1810,7 +1810,7 @@ fn cropped_watermark_resumes_with_source_caption_and_independent_full_frame() {
     let cropped = image::open(dir.join(&done.items[0].output)).unwrap();
     let full = image::open(dir.join(&done.items[1].output)).unwrap();
     assert_eq!(full.dimensions(), (600, 900));
-    assert_eq!(cropped.dimensions(), (420, 560));
+    assert_eq!(cropped.dimensions(), (420, 630));
     let mut oriented = image::load_from_memory(&source).unwrap();
     oriented.apply_orientation(Orientation::Rotate90);
     for (x, y) in [(10, 10), (400, 10), (10, 545), (400, 500), (210, 340)] {

@@ -468,7 +468,9 @@ export function WatermarkDialog({
                 <p className="watermark-caption" aria-label="成品尺寸说明">
                   成品 {preview.exportWidth ?? preview.info.source.width} ×{' '}
                   {preview.exportHeight ?? preview.info.source.height} px ·{' '}
-                  {video ? 'MP4' : 'sRGB JPEG · 质量 ' + options.jpegQuality + '%'}
+                  {video
+                    ? 'MP4'
+                    : 'sRGB JPEG · ' + (crop ? '首选质量 ' : '质量 ') + options.jpegQuality + '%'}
                 </p>
               )}
             </div>
@@ -508,7 +510,8 @@ export function WatermarkDialog({
                       </button>
                     )}
                   </div>
-                  {editingCrop && <p>拖动四角调整范围，拖动框内移动，也可以在框外重新画框。</p>}
+                  {(editingCrop || crop) && <p>裁剪 JPEG 每张最多 50 MB。</p>}
+                  {editingCrop && <p>拖动四角调整大小，拖动框内移动，也可在框外重新画框。</p>}
                 </div>
               )}
               <p className="watermark-hint">水印外观自动保存。历史任务沿用已确认的清单。</p>

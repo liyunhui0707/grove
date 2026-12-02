@@ -262,8 +262,7 @@ pub fn preview_watermark(
     let photo = options.for_photo(id);
     let rendered = watermark::render(&bytes, &photo, Some(1280))?;
     let frame = photo.frame(rendered.info.source.width, rendered.info.source.height)?;
-    let (export_width, export_height) =
-        watermark::output_dimensions(frame.width, frame.height, options.output_max_edge);
+    let (export_width, export_height) = photo.frame_dimensions(frame, options.output_max_edge);
     Ok(watermark::Preview {
         export_width,
         export_height,
@@ -455,7 +454,7 @@ fn prepare_kind(
     let job = Job {
         // Older apps must reject plans whose output contract they cannot honor.
         format: if options.as_ref().is_some_and(|o| !o.crops.is_empty()) {
-            8
+            9
         } else if video_job && options.is_some() {
             7
         } else if video_job {
@@ -497,7 +496,12 @@ fn prepare_kind(
         &dir,
         if job.watermark.is_some() {
             // The encoded sizes are unknown until rendering. Recheck space before each photo.
-            watermark::MAX_INPUT_BYTES + 1_048_576
+            job.items
+                .iter()
+                .map(|item| jpeg_budget(&job, &item.id))
+                .max()
+                .unwrap_or(0)
+                + 1_048_576
         } else {
             report(&job).bytes
         },
@@ -651,8 +655,8 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         item.derivative = delta.derivative;
         j.step = delta.step;
     }
-    if !(1..=8).contains(&j.format)
-        || (j.format == 8) != j.watermark.as_ref().is_some_and(|o| !o.crops.is_empty())
+    if !(1..=9).contains(&j.format)
+        || matches!(j.format, 8 | 9) != j.watermark.as_ref().is_some_and(|o| !o.crops.is_empty())
         || j.items
             .iter()
             .any(|i| crate::video::is_video(&i.path) != matches!(j.format, 6 | 7))
@@ -734,7 +738,7 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         if i.derivative.as_ref().is_some_and(|d| {
             d.sha256.len() != 64
                 || !d.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-                || (j.format != 7 && d.bytes > watermark::MAX_INPUT_BYTES)
+                || (j.format != 7 && d.bytes > jpeg_budget(&j, &i.id))
         }) {
             return Err("水印进度校验无效".into());
         }
@@ -813,6 +817,18 @@ pub fn resume(
 pub fn validate(c: &Catalog, roots: &HashMap<i64, PathBuf>, p: &Plan) -> Result<()> {
     current(c, roots, &p.job)
 }
+fn jpeg_budget(job: &Job, id: &str) -> u64 {
+    if job.format == 9
+        && job
+            .watermark
+            .as_ref()
+            .is_some_and(|o| o.crops.contains_key(id))
+    {
+        watermark::MAX_CROPPED_JPEG_BYTES
+    } else {
+        watermark::MAX_INPUT_BYTES
+    }
+}
 fn publish_photo(
     j: &mut Job,
     n: usize,
@@ -875,9 +891,11 @@ fn publish_photo(
         }
         return Ok(());
     }
+    let mut photo = options.for_photo(&i.id);
+    photo.legacy_crop = j.format == 8;
     let rendered = watermark::render_planned(
         &bytes,
-        &options.for_photo(&i.id),
+        &photo,
         i.info.as_ref().ok_or("缺少已确认的水印信息")?,
     )?;
     if i.info.as_ref() != Some(&rendered.info.source) {
@@ -982,7 +1000,7 @@ pub fn run(
             space(
                 &dir,
                 if p.job.watermark.is_some() {
-                    watermark::MAX_INPUT_BYTES
+                    jpeg_budget(&p.job, &i.id)
                 } else {
                     i.bytes + i.motion.as_ref().map_or(0, |m| m.bytes)
                 } + i.xml.len() as u64,

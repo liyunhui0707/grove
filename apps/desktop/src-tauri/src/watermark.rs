@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::io::Read;
 
 pub const MAX_INPUT_BYTES: u64 = 32 * 1024 * 1024;
+pub const MAX_CROPPED_JPEG_BYTES: u64 = 50_000_000;
 pub const MAX_PIXELS: u64 = 24_000_000;
 /// Integer pixel edges in the EXIF-oriented source, measured from its top left.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -22,6 +23,9 @@ pub struct Options {
     pub crops: std::collections::BTreeMap<String, Crop>,
     #[serde(skip)]
     pub photo_crop: Option<Crop>,
+    // Journal format 8 predates fixed ratios and adaptive JPEG compression.
+    #[serde(skip)]
+    pub legacy_crop: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub jpeg_only: bool,
     // Absent in existing jobs, where city is the fixed caption for the batch.
@@ -53,6 +57,7 @@ impl Default for Options {
             city: String::new(),
             crops: Default::default(),
             photo_crop: None,
+            legacy_crop: false,
             jpeg_only: false,
             city_overrides: None,
             date_overrides: Default::default(),
@@ -105,7 +110,27 @@ impl Options {
         {
             return Err("裁剪框超出照片范围，请重新框选".into());
         }
+        if self.fixed_crop() {
+            let (w, h) = (u64::from(crop.width), u64::from(crop.height));
+            if w * 2 != h * 3 && w * 3 != h * 2 {
+                return Err("裁剪比例须为横向 3∶2 或纵向 2∶3".into());
+            }
+        }
         Ok(crop)
+    }
+
+    pub fn fixed_crop(&self) -> bool {
+        self.photo_crop.is_some() && !self.legacy_crop
+    }
+
+    pub fn frame_dimensions(&self, frame: Crop, max: Option<u32>) -> (u32, u32) {
+        // A multiple of three on the long side keeps both edges integer pixels.
+        let edge = if self.fixed_crop() {
+            max.map(|n| n / 3 * 3)
+        } else {
+            max
+        };
+        output_dimensions(frame.width, frame.height, edge)
     }
 
     pub fn normalized(&self) -> Result<Self> {
