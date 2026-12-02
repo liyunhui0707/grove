@@ -1,14 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 import { savedView } from './saved-view';
 
-async function installLibrary(page: Page) {
+async function installLibrary(page: Page, videoCount = 0) {
   await page.route('http://grove.localhost/**', (route) =>
     route.fulfill({
       contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><path fill="#617b68" d="M0 0h320v240H0z"/></svg>',
     }),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((videoCount) => {
     const assets = Array.from({ length: 3000 }, (_, i) => ({
       id: `photo-${i}`,
       folderId: 1,
@@ -49,9 +49,21 @@ async function installLibrary(page: Page) {
               if (localStorage.getItem('delayed-scan'))
                 await new Promise((resolve) => setTimeout(resolve, 10));
             }
+            if (videoCount) {
+              args.onEvent.onmessage({
+                kind: 'videos',
+                items: assets.slice(0, videoCount).map((asset, i) => ({
+                  ...asset,
+                  id: `video-${i}`,
+                  name: `clip-${String(i).padStart(2, '0')}.mp4`,
+                  format: 'mp4',
+                })),
+              });
+            }
             args.onEvent.onmessage({ kind: 'done', count: 3000, warnings: [] });
             return;
           }
+          if (cmd === 'video_card') return { seconds: 1, poster: null };
           if (cmd === 'cancel_scan') return;
           if (cmd === 'set_rating') {
             localStorage.setItem('rated-ids', JSON.stringify(args.ids));
@@ -71,7 +83,7 @@ async function installLibrary(page: Page) {
         },
       },
     });
-  });
+  }, videoCount);
 }
 
 const name = (n: number) => `照片_${String(n).padStart(5, '0')}.jpg`;
@@ -122,6 +134,47 @@ async function maximallyVisible(page: Page, n: number) {
     box.x + box.width <= viewport.x + viewport.width + 1
   );
 }
+
+test('row arrows follow the displayed columns in photo and video grids', async ({ page }) => {
+  await installLibrary(page, 11);
+  await page.goto('/');
+  await page.locator('.welcome').getByRole('button', { name: '打开媒体文件夹' }).click();
+  const columns = () => page.locator('.photo-row').first().locator('.photo-card').count();
+  const selected = page.locator('.photo-card.selected.focused');
+  await openPhoto(page, 1).click();
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText(name(1));
+  const wide = await columns();
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toContainText(name(1 + wide));
+  await expect(openPhoto(page, 1 + wide)).toBeFocused();
+  await page.setViewportSize({ width: 1000, height: 650 });
+  await expect.poll(columns).toBeLessThan(wide);
+  const narrow = await columns();
+  for (let row = 1; row <= 8; row++) {
+    await page.keyboard.press('ArrowDown');
+    const index = 1 + wide + row * narrow;
+    await expect(selected).toContainText(name(index));
+    await expect.poll(() => maximallyVisible(page, index)).toBe(true);
+  }
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText(name(1 + wide + 7 * narrow));
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.getByRole('button', { name: '所有视频 11', exact: true }).click();
+  await expect.poll(columns).toBe(wide);
+  const lastRowStart = Math.floor(10 / wide) * wide;
+  const above = lastRowStart - 1;
+  await page
+    .getByRole('button', { name: `查看 clip-${String(above).padStart(2, '0')}.mp4` })
+    .click();
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toContainText('clip-10.mp4');
+  await page.keyboard.press('ArrowDown');
+  await expect(selected).toContainText('clip-10.mp4');
+  await page.keyboard.press('ArrowUp');
+  await expect(selected).toContainText(`clip-${String(10 - wide).padStart(2, '0')}.mp4`);
+});
 
 test('return task locates the last reviewed occurrence before comparison and picks export', async ({
   page,

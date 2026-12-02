@@ -1,5 +1,9 @@
 # 当前状态
 
+## 照片和视频网格按行选择
+
+选中素材后按 ↑ 或 ↓，按当前网格列数选择相邻一排的同列素材。末排缺列时选中该排最后一个素材，到达首末排后停在原位。已运行 `npm run build`、`npm test`（22 项）以及 Playwright 的 `row arrows` 回归，覆盖照片和视频、窗口变宽变窄、跨屏移动和末排边界。
+
 ## Grove 0.17.0 已公开并安装到两台 Mac
 
 [Apple Silicon 技术预发布](https://github.com/liyunhui0707/grove/releases/tag/v0.17.0) 使用干净提交 `5f13574`。本机从 0.16.1、MacBook Air 从 0.16.0 原位升级，保留了旧应用与资料库备份。两台安装的应用核对到同一份构建清单。在本机使用隔离示例图库切换裁剪框横竖比例、应用裁剪并恢复整张。GitHub 下载的 DMG、ZIP 和校验文件已逐一与本地核对。详见[构建记录](build-manifest.json)。

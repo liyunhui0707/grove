@@ -11,6 +11,7 @@ import { createWorkspaceWriter } from './workspace-writer';
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -228,7 +229,9 @@ function Thumbnail({ asset }: { asset: Asset }) {
   );
 }
 type GridAnchor = { id: string; top: number; width: number };
+type MoveGridRow = (direction: -1 | 1) => boolean;
 function Gallery({
+  moveRowRef,
   video,
   layoutAnchor,
   assets,
@@ -244,6 +247,7 @@ function Gallery({
   onSelect,
   onOpen,
 }: {
+  moveRowRef: RefObject<MoveGridRow | null>;
   video: boolean;
   layoutAnchor: RefObject<GridAnchor | null>;
   assets: Asset[];
@@ -278,6 +282,28 @@ function Gallery({
     estimateSize: () => rowHeight,
     overscan: 2,
     initialOffset,
+  });
+  const focusAfterMove = useRef<string | null>(null);
+  useImperativeHandle(moveRowRef, () => (direction) => {
+    const index = assets.findIndex((asset) => asset.id === active);
+    if (index < 0 || !selected.length) return false;
+    const targetRow = Math.floor(index / columns) + direction;
+    if (targetRow < 0 || targetRow * columns >= assets.length) return true;
+    const target = assets[Math.min(targetRow * columns + (index % columns), assets.length - 1)];
+    focusAfterMove.current = target.id;
+    onSelect(target.id, false, false);
+    virtual.scrollToIndex(targetRow, {
+      align: rowHeight > (parent.current?.clientHeight ?? 0) ? 'start' : 'auto',
+    });
+    return true;
+  });
+  useLayoutEffect(() => {
+    if (focusAfterMove.current !== active) return;
+    const button = parent.current?.querySelector<HTMLButtonElement>('.focused .photo-open');
+    if (button) {
+      button.focus({ preventScroll: true });
+      focusAfterMove.current = null;
+    }
   });
   const totalSize = virtual.getTotalSize();
   useLayoutEffect(() => {
@@ -579,6 +605,7 @@ export function App() {
     () => localStorage.getItem('grove-sidebar-hidden') === 'true',
   );
   const layoutAnchor = useRef<GridAnchor | null>(null);
+  const moveGridRow = useRef<MoveGridRow | null>(null);
   const toggleSidebar = () => {
     const grid = document.querySelector<HTMLElement>('.gallery-viewport');
     layoutAnchor.current = null;
@@ -1291,6 +1318,14 @@ export function App() {
       } else if ((e.key === '[' || e.key === ']') && mode === 'compare') {
         e.preventDefault();
         replaceCandidate(e.key === ']' ? 1 : -1);
+      } else if (
+        mode === 'grid' &&
+        (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        !e.shiftKey &&
+        (e.target === document.body ||
+          (e.target instanceof Element && e.target.closest('.gallery-viewport')))
+      ) {
+        if (moveGridRow.current?.(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         move(e.key === 'ArrowRight' ? 1 : -1);
@@ -2056,6 +2091,7 @@ export function App() {
             <div className="gallery-container">
               {visible.length ? (
                 <Gallery
+                  moveRowRef={moveGridRow}
                   layoutAnchor={layoutAnchor}
                   key={medium + branch}
                   video={videoView}
@@ -2583,6 +2619,7 @@ export function App() {
                 ['1–5', '为活动' + medium + '或已选' + medium + '评分'],
                 ['U', '恢复未评分'],
                 ['← / →', '上一' + unit + ' / 下一' + unit],
+                ['↑ / ↓', '在网格中选择上一排 / 下一排的素材'],
                 ['⌘ / Ctrl + Z', '撤销评分并恢复位置'],
                 ['C', '比较已选择的 2–8 ' + unit],
                 ['[ / ]', '比较中替换活动' + medium + '，其他保留'],
