@@ -194,7 +194,9 @@ fn metadata(source: &CFType, p: &Dict, o: &Options, planned: Option<&Info>) -> R
 pub fn inspect(bytes: &[u8], options: &Options) -> Result<Info> {
     let o = options.normalized()?;
     let (_data, source, props) = source(bytes)?;
-    metadata(&source, &props, &o, None)
+    let info = metadata(&source, &props, &o, None)?;
+    o.frame(info.width, info.height)?;
+    Ok(info)
 }
 fn line(text: &str, size: f64, font: &str) -> Result<CFType> {
     let language = CFString::new("zh-Hans");
@@ -292,11 +294,17 @@ fn render_image(
     if preview.is_some_and(|n| !(320..=1600).contains(&n)) {
         return Err("水印预览尺寸无效".into());
     }
+    let crop = o.frame(info.width, info.height)?;
     let (export_width, export_height) =
-        super::output_dimensions(info.width, info.height, o.output_max_edge);
+        super::output_dimensions(crop.width, crop.height, o.output_max_edge);
     let max = preview
         .unwrap_or(export_width.max(export_height))
         .min(export_width.max(export_height));
+    let (out_w, out_h) = super::output_dimensions(crop.width, crop.height, Some(max));
+    // Decode enough of the full frame to deliver the requested crop resolution.
+    let full_edge = info.width.max(info.height);
+    let decode_edge = ((u64::from(full_edge) * u64::from(max))
+        .div_ceil(u64::from(crop.width.max(crop.height)))) as u32;
     let manual = crate::imaging::unequal_density(&props);
     let orientation = number(&props, "Orientation").unwrap_or(1);
     let mut attrs = vec![
@@ -310,7 +318,7 @@ fn render_image(
         ),
         (
             key(unsafe { kCGImageSourceThumbnailMaxPixelSize }),
-            CFNumber::from(i64::from(max)).as_CFType(),
+            CFNumber::from(i64::from(decode_edge)).as_CFType(),
         ),
     ];
     attrs.extend(crate::imaging::sdr_options(&source, &props)?);
@@ -328,13 +336,13 @@ fn render_image(
     } else {
         (image.width(), image.height())
     };
-    let (width, height) = super::output_dimensions(info.width, info.height, Some(max));
+    let (width, height) = super::output_dimensions(info.width, info.height, Some(decode_edge));
     // ImageIO may round a thumbnail edge differently by one pixel. The output
     // canvas uses our exact planned dimensions; larger mismatches remain errors.
     if decoded_width.abs_diff(width as usize) > 1 || decoded_height.abs_diff(height as usize) > 1 {
         return Err("照片方向或解码尺寸不一致，未输出".into());
     }
-    let (width, height) = (width as usize, height as usize);
+    let (width, height) = (out_w as usize, out_h as usize);
     let space =
         CGColorSpace::create_with_name(unsafe { kCGColorSpaceSRGB }).ok_or("sRGB色彩空间不可用")?;
     // Dimensions were checked before decode. The bitmap is 8-bit RGBA, at most 24MP.
@@ -354,11 +362,14 @@ fn render_image(
     }
     let context = unsafe { CGContext::from_ptr(raw_context) };
     context.scale(
-        width as f64 / info.width as f64,
-        height as f64 / info.height as f64,
+        width as f64 / crop.width as f64,
+        height as f64 / crop.height as f64,
     );
     let canvas = CGRect::new(
-        &CGPoint::new(0., 0.),
+        &CGPoint::new(
+            -f64::from(crop.x),
+            -f64::from(info.height - crop.y - crop.height),
+        ),
         &CGSize::new(info.width as f64, info.height as f64),
     );
     context.set_rgb_fill_color(1., 1., 1., 1.);
@@ -371,7 +382,7 @@ fn render_image(
     let mut bounds = None;
     let mut font_size = 0.;
     if !info.text.is_empty() {
-        let short = info.width.min(info.height) as f64;
+        let short = crop.width.min(crop.height) as f64;
         let margin = short * o.margin_percent / 100.;
         font_size = (short * o.size_percent / 100.).max(4.);
         let mut text = line(&info.text, font_size, &o.font)?;
@@ -384,8 +395,8 @@ fn render_image(
         {
             return Err("水印排版无效".into());
         }
-        let fit = ((info.width as f64 - 2. * margin) / ink.size.width)
-            .min((info.height as f64 - 2. * margin) / ink.size.height)
+        let fit = ((crop.width as f64 - 2. * margin) / ink.size.width)
+            .min((crop.height as f64 - 2. * margin) / ink.size.height)
             .min(1.);
         if fit < 1. {
             font_size *= fit;
@@ -395,9 +406,9 @@ fn render_image(
             text = line(&info.text, font_size, &o.font)?;
             ink = unsafe { CTLineGetImageBounds(text.as_CFTypeRef(), ptr::null_mut()) };
         }
-        let x = info.width as f64 - margin - ink.size.width;
+        let x = crop.width as f64 - margin - ink.size.width;
         let y = margin;
-        if x < 0. || y + ink.size.height > info.height as f64 {
+        if x < 0. || y + ink.size.height > crop.height as f64 {
             return Err("水印超出照片范围".into());
         }
         let c = u32::from_str_radix(&o.color[1..], 16).map_err(|_| "颜色无效")?;
@@ -416,7 +427,7 @@ fn render_image(
         }
         bounds = Some(Bounds {
             x,
-            y: info.height as f64 - y - ink.size.height,
+            y: crop.height as f64 - y - ink.size.height,
             width: ink.size.width,
             height: ink.size.height,
         });

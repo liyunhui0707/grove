@@ -7,6 +7,7 @@ import {
   exportHistoryLabel,
 } from './TaskFeedback';
 import { usePreparation, PreparationStatus, BatchOutcome } from './BatchFeedback';
+import { PhotoCropEditor } from './PhotoCropEditor';
 import { useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
@@ -93,6 +94,8 @@ export function WatermarkDialog({
   const panel = useRef<HTMLElement>(null);
   const preparation = usePreparation(bridge.cancelExport);
   const asset = selection[index];
+  const [editingCrop, setEditingCrop] = useState<{ width: number; height: number } | null>(null);
+  const crop = options.crops?.[asset?.id];
   const dateOverride = options.dateOverrides?.[asset?.id];
   const [captureDate, setCaptureDate] = useState({ id: '', date: '' });
   const shownDate =
@@ -301,6 +304,7 @@ export function WatermarkDialog({
           if (
             !busy &&
             !resuming &&
+            !editingCrop &&
             !e.nativeEvent.isComposing &&
             !e.altKey &&
             !e.metaKey &&
@@ -338,7 +342,7 @@ export function WatermarkDialog({
             <X size={18} />
           </button>
         </div>
-        <ExportTabs watermark disabled={busy} onSwitch={onSwitch} />
+        <ExportTabs watermark disabled={busy || !!editingCrop} onSwitch={onSwitch} />
         <p className="dialog-intro">
           {resuming ? '继续上次清单 · 参数已固定' : scope} ·{' '}
           {report?.items.length ?? selection.length} {unit} · 原件不变
@@ -366,7 +370,18 @@ export function WatermarkDialog({
                 aria-keyshortcuts="ArrowLeft ArrowRight"
                 aria-busy={previewBusy}
               >
-                {resuming ? (
+                {editingCrop ? (
+                  <PhotoCropEditor
+                    src={mediaSource(asset, 1600)}
+                    {...editingCrop}
+                    initial={crop}
+                    onCancel={() => setEditingCrop(null)}
+                    onApply={(rect) => {
+                      update({ crops: { ...options.crops, [asset.id]: rect } });
+                      setEditingCrop(null);
+                    }}
+                  />
+                ) : resuming ? (
                   <p>
                     使用上次保存的日期和样式。
                     <br />
@@ -408,7 +423,7 @@ export function WatermarkDialog({
                     className="icon-button"
                     aria-label={'上一' + unit + '预览' + medium}
                     title="上一张（←）"
-                    disabled={busy || index === 0}
+                    disabled={busy || !!editingCrop || index === 0}
                     onClick={() => stepPreview(-1)}
                   >
                     <ChevronLeft size={16} />
@@ -417,7 +432,7 @@ export function WatermarkDialog({
                     aria-label={'预览' + medium}
                     value={index}
                     onChange={(e) => setIndex(Number(e.target.value))}
-                    disabled={busy}
+                    disabled={busy || !!editingCrop}
                   >
                     {selection.map((a, i) => (
                       <option value={i} key={a.id}>
@@ -430,7 +445,7 @@ export function WatermarkDialog({
                     className="icon-button"
                     aria-label={'下一' + unit + '预览' + medium}
                     title="下一张（→）"
-                    disabled={busy || index + 1 >= selection.length}
+                    disabled={busy || !!editingCrop || index + 1 >= selection.length}
                     onClick={() => stepPreview(1)}
                   >
                     <ChevronRight size={16} />
@@ -459,9 +474,43 @@ export function WatermarkDialog({
             </div>
             <fieldset
               className="watermark-controls"
-              disabled={busy || resuming || styleLoading || !asset}
+              disabled={busy || resuming || !!editingCrop || styleLoading || !asset}
             >
               <legend className="sr-only">水印样式</legend>
+              {native && !video && !resuming && (
+                <div className="photo-crop-tools">
+                  <strong>导出画面</strong>
+                  <span>{crop ? '裁剪区域' : '整张照片'} · 仅当前照片</span>
+                  <div>
+                    <button
+                      type="button"
+                      className="button subtle"
+                      disabled={native && (!preview || previewBusy)}
+                      onClick={() => {
+                        const size = preview?.info.source ?? asset;
+                        if (size.width && size.height)
+                          setEditingCrop({ width: size.width, height: size.height });
+                      }}
+                    >
+                      {crop ? '调整裁剪框' : '裁剪照片'}
+                    </button>
+                    {crop && (
+                      <button
+                        type="button"
+                        className="button subtle"
+                        onClick={() => {
+                          const crops = { ...options.crops };
+                          delete crops[asset.id];
+                          update({ crops });
+                        }}
+                      >
+                        恢复整张
+                      </button>
+                    )}
+                  </div>
+                  {editingCrop && <p>拖动四角调整范围，拖动框内移动，也可以在框外重新画框。</p>}
+                </div>
+              )}
               <p className="watermark-hint">水印外观自动保存。历史任务沿用已确认的清单。</p>
               <div className="watermark-style-memory">
                 <span role="status" aria-label="水印样式保存状态">
@@ -694,7 +743,7 @@ export function WatermarkDialog({
                 '将日期和地区叠加在视频右下角，另存为 MP4。带有音轨的录像会保留声音。'
               ) : (
                 <>
-                  右下角叠加在原画面内，生成 sRGB JPEG。选择仅导出 JPEG 可省略评分 XMP
+                  在所选画面的右下角叠加水印，生成 sRGB JPEG。选择仅导出 JPEG 可省略评分 XMP
                   和导出清单。成品不带源 EXIF/GPS；原件、源评分与待同步项不变。支持静态照片；macOS
                   14+ 可将已支持的 HDR JPEG/HEIC 转为 SDR，不保留 HDR 效果。≤2400万像素、≤32MiB。
                 </>
@@ -706,6 +755,8 @@ export function WatermarkDialog({
             <>
               {report.watermark && (
                 <p className="batch-review-note" aria-label="本批导出设置">
+                  {Object.keys(report.watermark.crops ?? {}).length > 0 &&
+                    `已裁剪 ${Object.keys(report.watermark.crops ?? {}).length} 张 · `}
                   本批成品：
                   {report.watermark.outputMaxEdge
                     ? `长边至多 ${report.watermark.outputMaxEdge} px`
@@ -803,7 +854,7 @@ export function WatermarkDialog({
                   {r.status !== 'completed' && (
                     <button
                       className="button subtle"
-                      disabled={busy || styleLoading}
+                      disabled={busy || !!editingCrop || styleLoading}
                       onClick={() => void choose(r.id)}
                     >
                       <RotateCcw size={14} />
@@ -846,6 +897,7 @@ export function WatermarkDialog({
                   !selection.length ||
                   resuming ||
                   !preview?.canExport ||
+                  !!editingCrop ||
                   previewBusy ||
                   composing ||
                   styleLoading
@@ -858,7 +910,7 @@ export function WatermarkDialog({
             )}
             <button
               className="button primary"
-              disabled={!native || !prepared || busy}
+              disabled={!native || !prepared || busy || !!editingCrop}
               onClick={() => void start()}
             >
               {busy ? <LoaderCircle size={15} className="spin" /> : <CalendarDays size={15} />}

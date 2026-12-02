@@ -259,12 +259,11 @@ pub fn preview_watermark(
             .preview(&options.for_photo(id));
     }
     let bytes = watermark::read_input(input)?;
-    let rendered = watermark::render(&bytes, &options.for_photo(id), Some(1280))?;
-    let (export_width, export_height) = watermark::output_dimensions(
-        rendered.info.source.width,
-        rendered.info.source.height,
-        options.output_max_edge,
-    );
+    let photo = options.for_photo(id);
+    let rendered = watermark::render(&bytes, &photo, Some(1280))?;
+    let frame = photo.frame(rendered.info.source.width, rendered.info.source.height)?;
+    let (export_width, export_height) =
+        watermark::output_dimensions(frame.width, frame.height, options.output_max_edge);
     Ok(watermark::Preview {
         export_width,
         export_height,
@@ -329,6 +328,9 @@ fn prepare_kind(
     let mut items = Vec::new();
     let mut plan_bytes = 0;
     let video_job = crate::video::is_video(Path::new(&c.location(&targets[0].id)?.1));
+    if video_job && options.as_ref().is_some_and(|o| !o.crops.is_empty()) {
+        return Err("仅照片支持裁剪水印".into());
+    }
     for (index, t) in targets.iter().enumerate() {
         if !seen.insert(&t.id) {
             return Err("导出选择含重复照片".into());
@@ -452,7 +454,9 @@ fn prepare_kind(
     review.check()?;
     let job = Job {
         // Older apps must reject plans whose output contract they cannot honor.
-        format: if video_job && options.is_some() {
+        format: if options.as_ref().is_some_and(|o| !o.crops.is_empty()) {
+            8
+        } else if video_job && options.is_some() {
             7
         } else if video_job {
             6
@@ -647,10 +651,11 @@ fn load(data: &Path, id: &str) -> Result<Job> {
         item.derivative = delta.derivative;
         j.step = delta.step;
     }
-    if !(1..=7).contains(&j.format)
+    if !(1..=8).contains(&j.format)
+        || (j.format == 8) != j.watermark.as_ref().is_some_and(|o| !o.crops.is_empty())
         || j.items
             .iter()
-            .any(|i| crate::video::is_video(&i.path) != (j.format >= 6))
+            .any(|i| crate::video::is_video(&i.path) != matches!(j.format, 6 | 7))
         || (j.format == 6 && j.watermark.is_some())
         || (j.format == 7 && j.watermark.is_none())
         || (j.format < 7
@@ -941,7 +946,7 @@ pub fn run(
             parent.unchanged()?;
             dir.unchanged()?;
             let input = files::source(&p.job.root, &i.path, &i.identity)?;
-            if p.job.format >= 6 {
+            if matches!(p.job.format, 6 | 7) {
                 crate::video::check_export(&i.path)?;
             } else if p.job.watermark.is_none() {
                 if capture_motion(&p.job.root, &i.path, cancel)? != i.motion {
@@ -954,7 +959,7 @@ pub fn run(
                     return Err("配对照片已变化，请重新核对导出".into());
                 }
             }
-            if p.job.format < 6 {
+            if !matches!(p.job.format, 6 | 7) {
                 let observation = sidecar::capture(&p.job.root, &i.path, &i.identity);
                 if let Some(e) = observation.error {
                     return Err(e);
@@ -992,7 +997,9 @@ pub fn run(
                     cancel,
                 )?;
             }
-            if p.job.format < 6 && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only) {
+            if !matches!(p.job.format, 6 | 7)
+                && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only)
+            {
                 dir.publish(
                     &format!("{}.xmp", i.output),
                     i.xml.as_bytes(),
@@ -1033,7 +1040,7 @@ pub fn run(
     }
     .into();
     if p.job.status == "completed"
-        && p.job.format < 6
+        && !matches!(p.job.format, 6 | 7)
         && !p.job.watermark.as_ref().is_some_and(|o| o.jpeg_only)
     {
         let current_brand = p.job.directory.starts_with("Grove-");
@@ -1057,6 +1064,7 @@ pub fn run(
             let mut style = options.clone();
             style.city_overrides = None;
             style.date_overrides.clear();
+            style.crops.clear();
             portable["watermark"] = serde_json::to_value(style).map_err(|e| e.to_string())?;
             portable["rendered"] = serde_json::to_value(
                 p.job

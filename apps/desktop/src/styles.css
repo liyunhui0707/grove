@@ -2608,3 +2608,91 @@ select {
   padding: 2px 5px;
   border-radius: 4px;
 }
+
+.photo-crop-tools {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+.photo-crop-tools > span,
+.photo-crop-tools p,
+.crop-toolbar span {
+  color: var(--muted);
+}
+.photo-crop-tools > div,
+.crop-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.crop-editor {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.crop-surface {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.crop-image {
+  position: relative;
+  touch-action: none;
+  user-select: none;
+  cursor: crosshair;
+  overflow: hidden;
+}
+.crop-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.crop-selection {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid white;
+  box-shadow: 0 0 0 200vmax #0008;
+  cursor: move;
+}
+.crop-handle {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: white;
+  border: 1px solid #333;
+}
+.crop-handle.nw,
+.crop-handle.sw {
+  left: 0;
+}
+.crop-handle.ne,
+.crop-handle.se {
+  right: 0;
+}
+.crop-handle.nw,
+.crop-handle.ne {
+  top: 0;
+}
+.crop-handle.sw,
+.crop-handle.se {
+  bottom: 0;
+}
+.crop-handle.nw,
+.crop-handle.se {
+  cursor: nwse-resize;
+}
+.crop-handle.ne,
+.crop-handle.sw {
+  cursor: nesw-resize;
+}
+.crop-toolbar {
+  padding: 6px 10px;
+  justify-content: flex-end;
+  font-size: 12px;
+}
+.crop-toolbar span {
+  margin-right: auto;
+}

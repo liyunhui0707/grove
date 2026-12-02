@@ -5,10 +5,23 @@ use std::io::Read;
 
 pub const MAX_INPUT_BYTES: u64 = 32 * 1024 * 1024;
 pub const MAX_PIXELS: u64 = 24_000_000;
+/// Integer pixel edges in the EXIF-oriented source, measured from its top left.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Crop {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Options {
     pub city: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub crops: std::collections::BTreeMap<String, Crop>,
+    #[serde(skip)]
+    pub photo_crop: Option<Crop>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub jpeg_only: bool,
     // Absent in existing jobs, where city is the fixed caption for the batch.
@@ -38,6 +51,8 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             city: String::new(),
+            crops: Default::default(),
+            photo_crop: None,
             jpeg_only: false,
             city_overrides: None,
             date_overrides: Default::default(),
@@ -63,6 +78,7 @@ fn valid_city(city: &str) -> bool {
 impl Options {
     pub fn for_photo(&self, id: &str) -> Self {
         let mut o = self.clone();
+        o.photo_crop = std::mem::take(&mut o.crops).remove(id);
         o.photo_date = std::mem::take(&mut o.date_overrides).remove(id);
         if let Some(overrides) = o.city_overrides.take() {
             if let Some(city) = overrides.get(id) {
@@ -73,6 +89,23 @@ impl Options {
             }
         }
         o
+    }
+
+    pub fn frame(&self, width: u32, height: u32) -> Result<Crop> {
+        let crop = self.photo_crop.unwrap_or(Crop {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        });
+        if crop.width == 0
+            || crop.height == 0
+            || crop.x.checked_add(crop.width).is_none_or(|v| v > width)
+            || crop.y.checked_add(crop.height).is_none_or(|v| v > height)
+        {
+            return Err("裁剪框超出照片范围，请重新框选".into());
+        }
+        Ok(crop)
     }
 
     pub fn normalized(&self) -> Result<Self> {

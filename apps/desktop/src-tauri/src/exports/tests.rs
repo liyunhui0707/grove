@@ -1752,3 +1752,97 @@ fn movie_watermark_preserves_audio_orientation_and_resumes_verified_mp4() {
     assert_eq!(bytes, fs::read(clip).unwrap());
     assert_eq!(fs::read_dir(done.destination).unwrap().count(), 1);
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cropped_watermark_resumes_with_source_caption_and_independent_full_frame() {
+    use crate::watermark::{Crop, Options};
+    use image::{GenericImageView, metadata::Orientation};
+    let tmp = tempfile::tempdir().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let (catalog, roots, folder, targets) = fixture(&base);
+    let data = base.join("data");
+    let out = base.join("output");
+    let source = crate::watermark::tests::gps_fixture(
+        900,
+        600,
+        6,
+        Some("2023:09:16 12:00:00"),
+        Some((2254, 7619)),
+    );
+    for n in 0..2 {
+        fs::write(roots[&folder].join(format!("generated-{n}.jpg")), &source).unwrap();
+    }
+    let crop = Crop {
+        x: 105,
+        y: 180,
+        width: 420,
+        height: 560,
+    };
+    let id = &targets[0].id;
+    let options = Options {
+        crops: [(id.clone(), crop)].into(),
+        city_overrides: Some(Default::default()),
+        ..Default::default()
+    };
+    let preview = preview_watermark(&catalog, &roots, id, &options).unwrap();
+    assert_eq!((preview.export_width, preview.export_height), (420, 560));
+    assert_eq!(preview.info.source.text, "2023-09-16 首尔特别市");
+    let bounds = preview.info.bounds.unwrap();
+    assert!(bounds.x > 210. && bounds.x + bounds.width < 420.);
+    assert!(bounds.y > 280. && bounds.y + bounds.height < 560.);
+    let plan = prepare_watermark(
+        &catalog,
+        &roots,
+        folder,
+        &targets[..2],
+        &out,
+        &data,
+        &options,
+    )
+    .unwrap();
+    let job = review(&plan).id;
+    stage_for_crash_test(&plan, &data).unwrap();
+    let plan = resume(&catalog, &roots, folder, &job, &out, &data).unwrap();
+    let done = execute(plan, &data, &AtomicBool::new(false));
+    assert_eq!(done.verified, 2);
+    let dir = Path::new(&done.destination);
+    let cropped = image::open(dir.join(&done.items[0].output)).unwrap();
+    let full = image::open(dir.join(&done.items[1].output)).unwrap();
+    assert_eq!(full.dimensions(), (600, 900));
+    assert_eq!(cropped.dimensions(), (420, 560));
+    let mut oriented = image::load_from_memory(&source).unwrap();
+    oriented.apply_orientation(Orientation::Rotate90);
+    for (x, y) in [(10, 10), (400, 10), (10, 545), (400, 500), (210, 340)] {
+        let a = cropped.get_pixel(x, y);
+        let b = oriented.get_pixel(crop.x + x, crop.y + y);
+        assert!((0..3).all(|k| a[k].abs_diff(b[k]) < 25));
+    }
+    // This quadrant is a flat, dark source color. Check the actual caption ink in the JPEG.
+    let has_caption = (bounds.x.floor() as u32..(bounds.x + bounds.width).ceil() as u32).any(|x| {
+        (bounds.y.floor() as u32..(bounds.y + bounds.height).ceil() as u32).any(|y| {
+            cropped.get_pixel(x, y).0[..3]
+                .iter()
+                .all(|channel| *channel > 185)
+        })
+    });
+    assert!(has_caption);
+    let share = fs::read_to_string(dir.join("grove-export.json")).unwrap();
+    assert!(!share.contains(id));
+    assert_eq!(
+        fs::read(roots[&folder].join("generated-0.jpg")).unwrap(),
+        source
+    );
+    let invalid = Options {
+        crops: [(
+            id.clone(),
+            Crop {
+                x: u32::MAX,
+                ..crop
+            },
+        )]
+        .into(),
+        ..options
+    };
+    assert!(preview_watermark(&catalog, &roots, id, &invalid).is_err());
+}

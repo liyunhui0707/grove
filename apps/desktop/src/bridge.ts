@@ -89,7 +89,9 @@ export type ExportRow = {
   error: string | null;
   caption: string | null;
 };
+export type PhotoCrop = { x: number; y: number; width: number; height: number };
 export type WatermarkOptions = {
+  crops?: Record<string, PhotoCrop>;
   city: string;
   dateOverrides?: Record<string, string>;
   cityOverrides?: Record<string, string>;

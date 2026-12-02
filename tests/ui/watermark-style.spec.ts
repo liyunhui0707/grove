@@ -114,7 +114,8 @@ async function mock(
       __TAURI_INTERNALS__: {
         transformCallback: () => 1,
         unregisterCallback: () => {},
-        convertFileSrc: () => svg,
+        // mediaSource appends query parameters; keep them out of the SVG body.
+        convertFileSrc: () => svg + '#',
         invoke: async (cmd: string, args: any = {}) => {
           if (cmd === 'register_style_exit_guard') {
             if (controls.failRegistration) throw Error('registration denied');
@@ -550,4 +551,34 @@ test('a detected capture date can be corrected, hidden and restored independentl
   await dialog.getByRole('button', { name: '恢复自动日期' }).click();
   await expect(date).toHaveValue('2024-11-12');
   await expect(dialog).toContainText('EXIF 拍摄日期 · 2024-11-12');
+});
+
+test('photo crop maps the drawn area to source pixels and can return to full frame', async ({
+  page,
+}) => {
+  await mock(page, { exifDate: '2023-09-16', detectedCity: '首尔' });
+  const dialog = await open(page);
+  const choose = dialog.getByRole('button', { name: '选择导出位置' });
+  await dialog.getByRole('button', { name: '裁剪照片' }).click();
+  await expect(choose).toBeDisabled();
+  const apply = dialog.getByRole('button', { name: '应用裁剪' });
+  await expect(apply).toBeEnabled();
+  const frame = dialog.getByRole('group', { name: /^裁剪框/ });
+  await frame.hover({ trial: true });
+  const box = (await frame.boundingBox())!;
+  await frame.dragTo(frame, {
+    sourcePosition: { x: box.width * 0.04, y: box.height * 0.08 },
+    targetPosition: { x: box.width * 0.7, y: box.height * 0.9 },
+  });
+  await apply.click();
+  await choose.click();
+  const crop = await page.evaluate(() => (window as any).__wm.plans.at(-1).crops['generated-one']);
+  expect(Math.abs(crop.x - 4032 * 0.04)).toBeLessThan(20);
+  expect(Math.abs(crop.height - 3024 * 0.82)).toBeLessThan(20);
+  await dialog.getByRole('button', { name: '调整裁剪框' }).click();
+  await dialog.getByRole('button', { name: '取消裁剪' }).click();
+  await dialog.getByRole('button', { name: '恢复整张' }).click();
+  await choose.click();
+  expect(await page.evaluate(() => (window as any).__wm.plans.at(-1).crops)).toEqual({});
+  await expect(dialog.getByLabel('当前照片水印日期')).toHaveValue('2023-09-16');
 });
