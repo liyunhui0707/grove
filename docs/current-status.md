@@ -1,8 +1,8 @@
 # 当前状态
 
-## Grove 0.17.0 技术预发布准备
+## Grove 0.17.0 已公开并安装到两台 Mac
 
-基于已验收的照片裁剪试用版本构建 Apple Silicon 日常应用，支持逐张框选、横竖切换及有大小上限的水印 JPEG。
+[Apple Silicon 技术预发布](https://github.com/liyunhui0707/grove/releases/tag/v0.17.0) 使用干净提交 `5f13574`。本机从 0.16.1、MacBook Air 从 0.16.0 原位升级，保留了旧应用与资料库备份。两台安装的应用核对到同一份构建清单。在本机使用隔离示例图库切换裁剪框横竖比例、应用裁剪并恢复整张。GitHub 下载的 DMG、ZIP 和校验文件已逐一与本地核对。详见[构建记录](build-manifest.json)。
 
 ## 照片裁剪发布前核验
 
