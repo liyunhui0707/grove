@@ -567,7 +567,13 @@ test('photo crop maps the drawn area to source pixels and can return to full fra
   const selection = dialog.locator('.crop-selection');
   const portrait = selection.getByRole('button', { name: '旋转裁剪框为纵向 2∶3' });
   const landscape = selection.getByRole('button', { name: '旋转裁剪框为横向 3∶2' });
-  const original = (await selection.boundingBox())!;
+  // Crop coordinates are stored as percentages of the oriented source image.
+  const cropCenter = () =>
+    selection.evaluate((element: HTMLElement) => ({
+      x: parseFloat(element.style.left) + parseFloat(element.style.width) / 2,
+      y: parseFloat(element.style.top) + parseFloat(element.style.height) / 2,
+    }));
+  const original = await cropCenter();
   await portrait.click();
   await expect(landscape).toBeVisible();
   await expect
@@ -576,9 +582,9 @@ test('photo crop maps the drawn area to source pixels and can return to full fra
       return box.width / box.height;
     })
     .toBeCloseTo(2 / 3, 2);
-  const turned = (await selection.boundingBox())!;
-  expect(Math.abs(original.x + original.width / 2 - turned.x - turned.width / 2)).toBeLessThan(1);
-  expect(Math.abs(original.y + original.height / 2 - turned.y - turned.height / 2)).toBeLessThan(1);
+  const turned = await cropCenter();
+  expect(turned.x).toBeCloseTo(original.x, 3);
+  expect(turned.y).toBeCloseTo(original.y, 3);
   await frame.hover({ trial: true });
   const box = (await frame.boundingBox())!;
   await frame.dragTo(frame, {
