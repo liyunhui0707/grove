@@ -2,13 +2,13 @@
 
 给回忆，一点留白。A local-first desktop app for reviewing photos and videos in local folders.
 
-**0.16.1 targets technical trial users on Apple Silicon Macs.** [Website](https://grove.outerepoch3.chatgpt.site) · [Releases](https://github.com/liyunhui0707/grove/releases) The app interface is currently Chinese. It runs locally without an account or a separate Node.js installation.
+**0.17.0 targets technical trial users on Apple Silicon Macs.** [Website](https://grove.outerepoch3.chatgpt.site) · [Releases](https://github.com/liyunhui0707/grove/releases) The app interface is currently Chinese. It runs locally without an account or a separate Node.js installation.
 
 ## 在 Mac 上开始使用
 
 [首次安装图解（单页 PDF）](docs/first-install.pdf)
 
-1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.16.1 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.1/Grove-0.16.1-macOS-arm64.dmg)
+1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.17.0 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.17.0/Grove-0.17.0-macOS-arm64.dmg)
 2. 双击 DMG，将 Grove 拖入旁边的 Applications（应用程序）文件夹。从「应用程序」打开 Grove，再推出磁盘映像。
 3. 点「体验示例图库」，或点「打开文件夹」选择一个装有照片或视频的普通文件夹。点「所有照片」或「所有视频」，选一项按 5，即可标出第一件精选。
 
@@ -20,7 +20,7 @@
 
 Expand folders to review one branch at a time. Export selections larger than 100 photos and reopen a folder of completed batches to review the results.
 
-## What you can do in 0.16.1
+## What you can do in 0.17.0
 
 - Browse independent videos by folder, play them with native macOS controls, rate and undo locally, and export verified original-byte copies or date/city watermark MP4s. Confirmed Live Photo clips stay with the still.
 - Preview static 8/16-bit SDR PNG in sRGB, including grayscale, transparency and Display P3. Detail failures retain the screen preview; discovered preview issues are grouped under library tools.
@@ -41,7 +41,7 @@ Expand folders to review one branch at a time. Export selections larger than 100
 
 ## Download and install
 
-Download the exact macOS arm64 ZIP or DMG and `SHA256SUMS.txt` from [0.16.1 test prerelease](https://github.com/liyunhui0707/grove/releases/tag/v0.16.1). Both archives contain the same app, user guide and license notices. Check the archive before opening it:
+Download the exact macOS arm64 ZIP or DMG and `SHA256SUMS.txt` from [0.17.0 test prerelease](https://github.com/liyunhui0707/grove/releases/tag/v0.17.0). Both archives contain the same app, user guide and license notices. Check the archive before opening it:
 
 ```sh
 shasum -a 256 --check --strict --ignore-missing SHA256SUMS.txt

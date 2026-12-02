@@ -1,16 +1,16 @@
-# Grove 0.16.1 安装与更新
+# Grove 0.17.0 安装与更新
 
 ## 在 Mac 上开始使用
 
 [首次安装图解（PDF，含 macOS 安全提示实图）](first-install.pdf)
 
-1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.16.1 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.1/Grove-0.16.1-macOS-arm64.dmg)
+1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.17.0 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.17.0/Grove-0.17.0-macOS-arm64.dmg)
 2. 双击 DMG，将 Grove 拖入旁边的 Applications（应用程序）文件夹。从「应用程序」打开 Grove，再推出磁盘映像。
 3. 点「体验示例图库」，或点「打开文件夹」选择一个装有照片或视频的普通文件夹。点「所有照片」或「所有视频」，选一项按 5，即可标出第一件精选。
 
 无需注册、填写密钥或安装 Node.js、Rust、FFmpeg。这个技术预发布未经 Apple 公证。如果 macOS 提示无法验证开发者，请先确认安装包来自本项目的 GitHub Release。如果你信任来源，可在尝试打开后到「系统设置 → 隐私与安全」确认打开 Grove。[Apple 的首次打开说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)
 
-已有 Grove 的用户请先完成正在进行的导出、创建资料库备份并正常退出，保留旧 App 后替换同一位置的 Grove.app。下次从原来的 Dock 图标打开。回退前请先在新版完成视频水印批次，旧版本无法继续这些任务。
+已有 Grove 的用户请先完成正在进行的导出、创建资料库备份并正常退出，保留旧 App 后替换同一位置的 Grove.app。下次从原来的 Dock 图标打开。回退前请先在新版完成裁剪照片和视频水印批次，旧版本无法继续这些任务。
 
 以下为历史版本的升级说明。
 

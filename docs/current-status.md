@@ -1,5 +1,9 @@
 # 当前状态
 
+## Grove 0.17.0 技术预发布准备
+
+基于已验收的照片裁剪试用版本构建 Apple Silicon 日常应用，支持逐张框选、横竖切换及有大小上限的水印 JPEG。
+
 ## 照片裁剪发布前核验
 
 本机运行 `npm run build`、`npm test`（22 项）、`npm run test:delivery`（15 项）、`npm run check:rust`、`npm run test:rust -- --offline`（158 项通过、26 项默认忽略）及 `npm run test:ui`（115 项通过）。旋转测试现以原照内坐标校验中心，并另行核对显示比例，消除弹窗动画对测量的影响。

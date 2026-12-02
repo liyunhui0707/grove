@@ -1,3 +1,11 @@
+# Grove 0.17.0 · 裁剪照片并添加日期城市水印
+
+在「导出照片 → 日期城市水印」中，可逐张选择整图或裁剪。竖照默认纵向 2∶3，横照默认横向 3∶2。点击裁剪框右下角的旋转箭头，即可切换两种比例。
+
+裁剪后的 JPEG 优先使用所选质量，每张最多 50 MB。水印显示在成品右下角，日期和城市可逐张修改或清空。导出生成新文件，原照片保留。
+
+下载适用于 Apple 芯片 Mac 的 DMG，将 Grove 拖入「应用程序」。更新前请正常退出 Grove 并备份资料库。本技术预发布采用 ad-hoc 签名，未经 Apple 公证。安装包附有首次打开图解。
+
 # Grove 0.16.1 · 从照片和视频示例开始
 
 [下载 Apple 芯片 Mac 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.16.1/Grove-0.16.1-macOS-arm64.dmg)。打开 DMG，把 Grove 拖入 Applications，再从「应用程序」启动。
