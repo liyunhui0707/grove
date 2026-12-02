@@ -36,7 +36,7 @@ Expand folders to review one branch at a time. Export selections larger than 100
 - Keep seven distinct states: unreviewed, reject candidate (0), and ratings 1–5. A reject rating never deletes a file. Use the explicit macOS “Move to Trash” action for selected zero-rated photos (1–100 per batch), with confirmation and existing XMP handling. No permanent deletion or automatic retry; Finder restoration is separate from rating undo.
 - Carry ratings in XMP sidecars, review conflicts, and create local catalog snapshots.
 - Collect 4–5-star photos and export verified original-byte copies.
-- Export separate sRGB JPEGs with an optional date and city inside the photo. Grove looks up cities offline. Edit or clear the detected date and city for each photo and choose JPEG-only output for sharing. If the capture date is missing, enter a fallback or leave it blank. Choose original size or a 2048/4096-pixel long edge, and JPEG quality 80/92/98; smaller images are never enlarged.
+- Export separate sRGB JPEGs with an optional date and city inside the photo. Grove looks up cities offline. Edit or clear the detected date and city for each photo and choose JPEG-only output for sharing. If the capture date is missing, enter a fallback or leave it blank. Choose original size or a 2048/4096-pixel long edge, and JPEG quality 80/92/98; smaller images are never enlarged. Crop individual photos to 3:2 or 2:3, switch orientation with the arrow inside the frame, and place the watermark in the cropped image. Each cropped JPEG is limited to 50 MB.
 - Review same-volume moves and low-rating isolation, with durable logs and reviewed withdrawal.
 
 ## Download and install

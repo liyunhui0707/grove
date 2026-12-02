@@ -1,5 +1,9 @@
 # 当前状态
 
+## 照片裁剪发布前核验
+
+本机运行 `npm run build`、`npm test`（22 项）、`npm run test:delivery`（15 项）、`npm run check:rust`、`npm run test:rust -- --offline`（158 项通过、26 项默认忽略）及 `npm run test:ui`（115 项通过）。旋转测试现以原照内坐标校验中心，并另行核对显示比例，消除弹窗动画对测量的影响。
+
 ## 裁剪框内一键旋转 · 独立试用（2026-12-02）
 
 旋转箭头位于裁剪框右下角，一次点按即可切换横竖比例。框内空间不足时按钮移至预览下方，留出四角拖动区域。已运行 `npm run build`、`npm test`（22 项）和 `npm run test:ui -- tests/ui/watermark-style.spec.ts`（19 项），覆盖鼠标、键盘、切换后的画幅和极小裁剪框。
