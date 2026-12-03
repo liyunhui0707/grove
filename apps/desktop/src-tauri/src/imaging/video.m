@@ -152,8 +152,10 @@ static GroveVideoPlayer *currentPlayer;
   if (self.keyMonitor)
     [NSEvent removeMonitor:self.keyMonitor];
   self.keyMonitor = nil;
-  if (self.context)
+  if (self.context) {
+    self.event(self.context, [self.paths[self.index][@"id"] UTF8String], -5);
     self.event(self.context, NULL, 0);
+  }
   self.context = NULL;
   if (currentPlayer == self)
     currentPlayer = nil;
@@ -165,8 +167,8 @@ void grove_video_close(void) {
   });
 }
 void grove_video_rated(const char *session, const char *id, int rating,
-                       bool advance) {
-  NSString *token = @(session), *clip = @(id);
+                       bool advance, const char *next) {
+  NSString *token = @(session), *clip = @(id), *target = next ? @(next) : nil;
   dispatch_async(dispatch_get_main_queue(), ^{
     GroveVideoPlayer *p = currentPlayer;
     if (![p.session isEqual:token] || ![p.paths[p.index][@"id"] isEqual:clip])
@@ -178,8 +180,21 @@ void grove_video_rated(const char *session, const char *id, int rating,
     p.message.stringValue =
         rating < 0 ? @"已恢复未评分"
                    : [NSString stringWithFormat:@"已保存 · %d 分", rating];
-    if (advance && p.advance.state == NSControlStateValueOn)
+    if (!advance || p.advance.state != NSControlStateValueOn) return;
+    if (!target) {
       [p nextClip:nil];
+    } else if (!target.length) {
+      [p close];
+    } else {
+      for (NSInteger i = 0; i < (NSInteger)p.paths.count; i++) {
+        if ([p.paths[i][@"id"] isEqual:target]) {
+          p.index = i;
+          [p loadClip];
+          return;
+        }
+      }
+      [p close];
+    }
   });
 }
 void grove_video_player(const char *json, size_t index, const char *session,

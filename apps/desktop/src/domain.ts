@@ -91,6 +91,15 @@ export function applyChanges(assets: Asset[], changes: Change[]): Asset[] {
 export function nextId(queue: string[], current: string, delta = 1): string {
   return queue[Math.max(0, Math.min(queue.length - 1, queue.indexOf(current) + delta))] ?? current;
 }
+// Keep the original review order, including unreviewed items before the starting point.
+export function nextRemaining(queue: string[], current: string, eligible: Set<string>): string {
+  const start = queue.indexOf(current);
+  for (let step = 1; step < queue.length; step++) {
+    const id = queue[(start + step) % queue.length];
+    if (eligible.has(id)) return id;
+  }
+  return '';
+}
 export function nextComparisonId(
   queue: string[],
   shown: string[],

@@ -23,6 +23,14 @@ async function installLibrary(page: Page, videoCount = 0) {
       revision: 0,
       format: 'jpg',
     }));
+    const videos = assets.slice(0, videoCount).map((asset, i) => ({
+      ...asset,
+      id: `video-${i}`,
+      name: `clip-${String(i).padStart(2, '0')}.mp4`,
+      format: 'mp4',
+    }));
+    const library = new Map([...assets, ...videos].map((asset) => [asset.id, asset]));
+    const undoHistory = new Map<string, { id: string; before: number | null }[]>();
     Object.assign(window, {
       isTauri: true,
       __TAURI_INTERNALS__: {
@@ -52,12 +60,7 @@ async function installLibrary(page: Page, videoCount = 0) {
             if (videoCount) {
               args.onEvent.onmessage({
                 kind: 'videos',
-                items: assets.slice(0, videoCount).map((asset, i) => ({
-                  ...asset,
-                  id: `video-${i}`,
-                  name: `clip-${String(i).padStart(2, '0')}.mp4`,
-                  format: 'mp4',
-                })),
+                items: videos,
               });
             }
             args.onEvent.onmessage({ kind: 'done', count: 3000, warnings: [] });
@@ -65,12 +68,39 @@ async function installLibrary(page: Page, videoCount = 0) {
           }
           if (cmd === 'video_card') return { seconds: 1, poster: null };
           if (cmd === 'cancel_scan') return;
+          if (cmd === 'play_videos') {
+            Object.assign(window, { movieEvent: args.onEvent.onmessage });
+            args.onEvent.onmessage({ id: args.ids[args.index], action: 'select' });
+            return;
+          }
+          if (cmd === 'player_rated') {
+            sessionStorage.setItem('ack', JSON.stringify(args));
+            return;
+          }
+          if (cmd === 'close_video_player') return;
+          if (cmd === 'undo_rating') {
+            const previous = undoHistory.get(args.token)!;
+            return {
+              token: args.token,
+              changes: previous.map(({ id, before }) => {
+                const asset = library.get(id)!;
+                const after = asset.rating;
+                asset.rating = before;
+                return { id, before: after, after: before, revision: ++asset.revision };
+              }),
+            };
+          }
           if (cmd === 'set_rating') {
+            const token = String(undoHistory.size);
+            undoHistory.set(
+              token,
+              args.ids.map((id: string) => ({ id, before: library.get(id)!.rating })),
+            );
             localStorage.setItem('rated-ids', JSON.stringify(args.ids));
             return {
-              token: 'large-rate',
+              token,
               changes: args.ids.map((id: string) => {
-                const a = assets.find((a) => a.id === id)!;
+                const a = library.get(id)!;
                 const before = a.rating;
                 a.rating = args.rating;
                 a.revision++;
@@ -206,6 +236,68 @@ for (const medium of ['照片', '视频'] as const) {
   });
 }
 
+for (const video of [false, true]) {
+  test(`continuous ${video ? 'video' : 'photo'} review returns focus and undoes the exact unrated item`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1100, height: 650 });
+    await installLibrary(page, 42);
+    await page.goto('/');
+    await page.locator('.welcome').getByRole('button', { name: '打开媒体文件夹' }).click();
+    if (video) await page.getByRole('button', { name: '所有视频 42' }).click();
+    await page
+      .getByRole('button', { name: video ? '未评分 42' : '未评分 3000', exact: true })
+      .click();
+    const id = (index: number) => (video ? 'video-' : 'photo-') + index;
+    const grid = page.getByLabel(video ? '视频网格' : '照片网格');
+    const card = grid.locator('.selected.focused .photo-open');
+    const check = async (index: number) => {
+      await expect(card.locator('..')).toHaveAttribute('data-asset-id', id(index));
+      await expect(card).toBeFocused();
+      await expect(card).toBeInViewport({ ratio: 0.99 });
+    };
+    const player = (action: string, index: number, rating?: number) =>
+      page.evaluate((event) => (window as any).movieEvent(event), {
+        action,
+        id: id(index),
+        rating,
+      });
+    await grid.locator('.photo-open').first().dblclick();
+    if (video) await player('select', 40);
+    else for (let i = 0; i < 40; i++) await page.keyboard.press('ArrowRight');
+    if (video) await player('closed', 40);
+    else await page.keyboard.press('Escape');
+    await check(40);
+    await page.keyboard.press('ArrowRight');
+    await check(41);
+    await page.keyboard.press('Enter');
+    const next = video ? 0 : 42;
+    if (video) {
+      await player('rate', 41, 0);
+      await expect
+        .poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('ack') || '{}')))
+        .toMatchObject({ id: id(41), rating: 0, advance: true, next: id(next) });
+      await player('select', next);
+      await player('closed', next);
+    } else {
+      await page.keyboard.press('0');
+      await expect(page.locator('.photo-pane')).toContainText(name(next));
+      await page.keyboard.press('Escape');
+    }
+    await check(next);
+    await expect(page.getByLabel('评分筛选')).toHaveValue('unreviewed');
+    expect(await page.evaluate(() => localStorage.getItem('rated-ids'))).toBe(
+      JSON.stringify([id(41)]),
+    );
+    await page.keyboard.press('Meta+z');
+    await check(41);
+    await expect(
+      page.getByRole('button', { name: video ? '未评分 42' : '未评分 3000', exact: true }),
+    ).toBeVisible();
+    await expect(grid.locator('.selected.focused')).toContainText('未评分');
+  });
+}
+
 test('return task locates the last reviewed occurrence before comparison and picks export', async ({
   page,
 }) => {
@@ -268,7 +360,7 @@ test('return task locates the last reviewed occurrence before comparison and pic
   );
 });
 
-test('return button reveals the current identity after a narrow dark layout change without selecting it', async ({
+test('return button reveals the current identity after a narrow dark layout change and selects it', async ({
   page,
 }) => {
   await begin(page);
@@ -277,7 +369,7 @@ test('return button reveals the current identity after a narrow dark layout chan
   await page.getByRole('button', { name: '切换暗色主题' }).click();
   await page.getByRole('button', { name: '返回照片', exact: true }).click();
   await expect.poll(() => maximallyVisible(page, 27)).toBe(true);
-  await expect(choosePhoto(page, 27)).toHaveAttribute('aria-pressed', 'false');
+  await expect(choosePhoto(page, 27)).toHaveAttribute('aria-pressed', 'true');
   await expect(openPhoto(page, 27).locator('img')).toHaveJSProperty('naturalWidth', 320);
   await page.screenshot({ path: '.local/daily-efficiency-stage/return-dark-small.png' });
   const grid = page.getByLabel('照片网格');

@@ -69,6 +69,7 @@ import {
   gridColumns,
   isTyping,
   nextId,
+  nextRemaining,
   nextComparisonId,
   ratingLabel,
   type Asset,
@@ -266,7 +267,7 @@ function Gallery({
   const parent = useRef<HTMLDivElement>(null);
   const [measuredWidth, setWidth] = useState(0);
   const width = measuredWidth || 1000;
-  const pendingReveal = useRef(revealId);
+
   useEffect(() => {
     const el = parent.current;
     if (!el) return;
@@ -308,7 +309,7 @@ function Gallery({
     if (focusAfterMove.current !== active) return;
     const button = parent.current?.querySelector<HTMLButtonElement>('.focused .photo-open');
     if (button) {
-      button.focus({ preventScroll: true });
+      if (!isTyping(document.activeElement)) button.focus({ preventScroll: true });
       focusAfterMove.current = null;
     }
   });
@@ -365,17 +366,18 @@ function Gallery({
   useLayoutEffect(() => {
     // Returning from review is a one-shot request. Wait for the real column
     // geometry, then let ordinary scrolling/selection proceed undisturbed.
-    const id = pendingReveal.current;
+    const id = revealId;
     if (!id || !measuredWidth) return;
     const index = assets.findIndex((asset) => asset.id === id);
-    if (index >= 0)
+    if (index >= 0) {
+      focusAfterMove.current = id;
       virtual.scrollToIndex(Math.floor(index / columns), {
         // An oversized row aligned to its bottom can clip the photo's top.
         align: rowHeight > (parent.current?.clientHeight ?? 0) ? 'start' : 'auto',
       });
-    pendingReveal.current = null;
+    }
     onRevealed();
-  }, [assets, columns, measuredWidth, onRevealed, rowHeight, virtual]);
+  }, [assets, columns, measuredWidth, onRevealed, revealId, rowHeight, virtual]);
   useLayoutEffect(() => {
     const anchor = layoutAnchor.current;
     if (!anchor || !measuredWidth || Math.abs(anchor.width - measuredWidth) < 1) return;
@@ -417,6 +419,7 @@ function Gallery({
                   onDoubleClick={() => onOpen(asset.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
+                      e.stopPropagation();
                       e.preventDefault();
                       onOpen(asset.id);
                     }
@@ -765,7 +768,12 @@ export function App() {
   }, [exportOpen, watermarkOpen, loading, backupsOpen, relocationOpen]);
   const scanGeneration = useRef(0);
   const scrollOffset = useRef(0);
-  const gridReturnTarget = useRef<string | null>(null);
+  const [gridReturnTarget, setGridReturnTarget] = useState<string | null>(null);
+  const [returnRequest, setReturnRequest] = useState<{
+    id: string;
+    queue: string[];
+    single: boolean;
+  } | null>(null);
   const saveLock = useRef(false);
   const visible = useMemo(
     () =>
@@ -774,6 +782,22 @@ export function App() {
         : filterAssets(assets, filter, search, sort),
     [assets, filter, search, sort, selectedOnly, selected],
   );
+  useLayoutEffect(() => {
+    if (!returnRequest || saving || mode !== 'grid') return;
+    const { id, queue, single } = returnRequest;
+    const eligible = new Set(visible.map((asset) => asset.id));
+    const target = eligible.has(id)
+      ? id
+      : single && filter === 'unreviewed'
+        ? nextRemaining(queue, id, eligible)
+        : '';
+    if (single) {
+      setActive(target);
+      setSelected(target ? [target] : []);
+    }
+    setGridReturnTarget(target || null);
+    setReturnRequest(null);
+  }, [returnRequest, visible, mode, saving, filter]);
   const orderedSelection = useMemo(
     () => filterAssets(assets, 'all', '', sort).filter((a) => selected.includes(a.id)),
     [assets, selected, sort],
@@ -799,8 +823,26 @@ export function App() {
   );
   const unreviewed = assets.filter((a) => a.rating === null).length;
 
-  const snapshot = useRef({ active, mode, folder, reviewQueue, autoAdvance });
-  snapshot.current = { active, mode, folder, reviewQueue, autoAdvance };
+  const snapshot = useRef({
+    active,
+    mode,
+    folder,
+    reviewQueue,
+    autoAdvance,
+    visible,
+    filter,
+    selectedOnly,
+  });
+  snapshot.current = {
+    active,
+    mode,
+    folder,
+    reviewQueue,
+    autoAdvance,
+    visible,
+    filter,
+    selectedOnly,
+  };
   const toast = useCallback((message: string) => setNotice(message), []);
   useEffect(() => {
     if (!notice) return;
@@ -1099,10 +1141,23 @@ export function App() {
           setAutoAdvance(event.action === 'advanceOn');
           return;
         }
+        if (event.action === 'closed') {
+          playerSession.current = '';
+          if (mode === 'grid') setReturnRequest({ id: event.id, queue: clips, single: true });
+          return;
+        }
         if (event.action === 'select') {
           setActive(event.id);
           if (mode === 'grid') setSelected([event.id]);
         } else {
+          const view = snapshot.current;
+          const next =
+            mode === 'grid' &&
+            view.filter === 'unreviewed' &&
+            !view.selectedOnly &&
+            event.rating !== null
+              ? nextRemaining(clips, event.id, new Set(view.visible.map((asset) => asset.id)))
+              : undefined;
           void playerRate.current(event.rating, event.id).then((saved) => {
             if (playerSession.current === session)
               void bridge
@@ -1111,6 +1166,7 @@ export function App() {
                   event.id,
                   saved ? event.rating : -2,
                   Boolean(saved) && mode !== 'compare',
+                  next,
                 )
                 .catch((e) => setError(String(e)));
           });
@@ -1146,7 +1202,7 @@ export function App() {
   };
   const returnToGrid = () => {
     // Do not broaden the live filter to find a photo that just left it.
-    gridReturnTarget.current = visible.some((asset) => asset.id === active) ? active : null;
+    setReturnRequest({ id: active, queue: reviewQueue, single: mode === 'review' });
     setMode('grid');
     setDetail(false);
   };
@@ -1194,7 +1250,7 @@ export function App() {
       queue: [...reviewQueue],
       compare: [...compareIds],
       mode,
-      selection: [...selected],
+      selection: explicitId && mode === 'grid' ? [explicitId] : [...selected],
       filter,
       search,
       sort,
@@ -1211,7 +1267,16 @@ export function App() {
         snapshot.current.mode === 'review' &&
         snapshot.current.folder?.id === folderId
       ) {
-        setActive(nextId(before.queue, before.active));
+        const next =
+          filter === 'unreviewed' && !selectedOnly && rating !== null
+            ? nextRemaining(before.queue, before.active, new Set(visible.map((asset) => asset.id)))
+            : nextId(before.queue, before.active);
+        if (next) setActive(next);
+        else {
+          setActive('');
+          setSelected([]);
+          setMode('grid');
+        }
         setDetail(false);
         setViewports({});
       }
@@ -1247,8 +1312,10 @@ export function App() {
       setActive(entry.active);
       setReviewQueue(entry.queue);
       setCompareIds(entry.compare);
-      setMode(entry.mode);
-      setSelected(entry.selection);
+      const returnedFromReview = mode === 'grid' && entry.mode === 'review';
+      setMode(returnedFromReview ? 'grid' : entry.mode);
+      setSelected(returnedFromReview ? [entry.active] : entry.selection);
+      if (entry.mode === 'grid' || returnedFromReview) setGridReturnTarget(entry.active);
       setFilter(entry.filter);
       setSearch(entry.search);
       setSort(entry.sort);
@@ -1557,7 +1624,7 @@ export function App() {
                 setSearch('');
                 setGridOffset(0);
                 scrollOffset.current = 0;
-                gridReturnTarget.current = null;
+                setGridReturnTarget(null);
                 setGridRestorePosition(null);
                 setVideoView(video);
               }
@@ -1655,7 +1722,7 @@ export function App() {
               setReviewQueue([]);
               setCompareIds([]);
               setDetail(false);
-              gridReturnTarget.current = null;
+              setGridReturnTarget(null);
               layoutAnchor.current = null;
               scrollOffset.current = 0;
               setGridOffset(0);
@@ -2111,9 +2178,9 @@ export function App() {
                   initialOffset={scrollOffset.current}
                   restorePosition={gridRestorePosition}
                   onOffsetRestored={clearGridRestore}
-                  revealId={gridReturnTarget.current}
+                  revealId={gridReturnTarget}
                   onRevealed={() => {
-                    gridReturnTarget.current = null;
+                    setGridReturnTarget(null);
                   }}
                   onOffset={(n) => {
                     scrollOffset.current = n;

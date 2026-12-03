@@ -161,7 +161,7 @@ export const bridge = {
     autoAdvance: boolean,
     onEvent: (event: {
       id: string;
-      action: 'select' | 'rate' | 'advanceOn' | 'advanceOff';
+      action: 'select' | 'rate' | 'advanceOn' | 'advanceOff' | 'closed';
       rating: Rating;
     }) => void,
   ) => {
@@ -169,8 +169,13 @@ export const bridge = {
     channel.onmessage = onEvent;
     return invoke<void>('play_videos', { ids, index, session, autoAdvance, onEvent: channel });
   },
-  playerRated: (session: string, id: string, rating: Rating | -2, advance: boolean) =>
-    invoke<void>('player_rated', { session, id, rating, advance }),
+  playerRated: (
+    session: string,
+    id: string,
+    rating: Rating | -2,
+    advance: boolean,
+    next?: string,
+  ) => invoke<void>('player_rated', { session, id, rating, advance, next }),
   closeVideo: () => invoke<void>('close_video_player'),
   revealVideo: (id: string) => invoke<void>('reveal_video', { id }),
   registerStyleExitGuard: (onRequest: (token: number) => void) => {

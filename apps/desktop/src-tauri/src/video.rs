@@ -1,5 +1,5 @@
 //! Independent recordings share the occurrence catalog with photos.
-use crate::{AppState, catalog::Result, imaging};
+use crate::{catalog::Result, imaging, AppState};
 use std::{
     collections::HashMap,
     fs,
@@ -99,6 +99,7 @@ unsafe extern "C" {
         id: *const std::ffi::c_char,
         rating: i32,
         advance: bool,
+        next: *const std::ffi::c_char,
     );
     fn grove_video_close();
 }
@@ -172,6 +173,7 @@ extern "C" fn player_event(
     let _ = unsafe { &*channel }.send(PlayerEvent {
         id,
         action: match value {
+            -5 => "closed",
             -2 => "select",
             -3 => "advanceOn",
             -4 => "advanceOff",
@@ -181,13 +183,29 @@ extern "C" fn player_event(
     });
 }
 #[tauri::command]
-pub fn player_rated(session: String, id: String, rating: Option<i32>, advance: bool) -> Result<()> {
+pub fn player_rated(
+    session: String,
+    id: String,
+    rating: Option<i32>,
+    advance: bool,
+    next: Option<String>,
+) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         let session = std::ffi::CString::new(session).map_err(|e| e.to_string())?;
         let id = std::ffi::CString::new(id).map_err(|e| e.to_string())?;
+        let next = next
+            .map(std::ffi::CString::new)
+            .transpose()
+            .map_err(|e| e.to_string())?;
         unsafe {
-            grove_video_rated(session.as_ptr(), id.as_ptr(), rating.unwrap_or(-1), advance);
+            grove_video_rated(
+                session.as_ptr(),
+                id.as_ptr(),
+                rating.unwrap_or(-1),
+                advance,
+                next.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()),
+            );
         }
     }
     Ok(())
