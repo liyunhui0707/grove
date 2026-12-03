@@ -176,6 +176,36 @@ test('row arrows follow the displayed columns in photo and video grids', async (
   await expect(selected).toContainText(`clip-${String(10 - wide).padStart(2, '0')}.mp4`);
 });
 
+for (const medium of ['照片', '视频'] as const) {
+  test(`horizontal arrows keep the selected ${medium} visible across both row boundaries`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1100, height: 650 });
+    await installLibrary(page, 42);
+    await page.goto('/');
+    await page.locator('.welcome').getByRole('button', { name: '打开媒体文件夹' }).click();
+    if (medium === '视频') await page.getByRole('button', { name: '所有视频 42' }).click();
+    const grid = page.getByLabel(medium + '网格');
+    const columns = await grid.locator('.photo-row').first().locator('.photo-card').count();
+    expect(columns).toBeGreaterThan(1);
+    const id = (n: number) => `${medium === '视频' ? 'video' : 'photo'}-${n}`;
+    const selected = grid.locator('.photo-card.selected.focused');
+    const offset = () => grid.evaluate((el) => el.scrollTop);
+    await grid.locator('.photo-open').first().click();
+    for (const direction of [1, -1]) {
+      for (let step = 1; step <= columns * 5; step++) {
+        const index = direction === 1 ? step : columns * 5 - step;
+        await page.keyboard.press(direction === 1 ? 'ArrowRight' : 'ArrowLeft');
+        await expect(selected).toHaveAttribute('data-asset-id', id(index));
+        await expect(selected.locator('.photo-open')).toBeInViewport({ ratio: 0.99 });
+      }
+      if (direction === 1) expect(await offset()).toBeGreaterThan(0);
+      else expect(await offset()).toBe(0);
+    }
+    await expect(selected.locator('.photo-open')).toBeFocused();
+  });
+}
+
 test('return task locates the last reviewed occurrence before comparison and picks export', async ({
   page,
 }) => {

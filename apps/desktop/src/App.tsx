@@ -229,9 +229,9 @@ function Thumbnail({ asset }: { asset: Asset }) {
   );
 }
 type GridAnchor = { id: string; top: number; width: number };
-type MoveGridRow = (direction: -1 | 1) => boolean;
+type MoveGridSelection = (direction: -1 | 1, step: 'item' | 'row') => boolean;
 function Gallery({
-  moveRowRef,
+  moveSelectionRef,
   video,
   layoutAnchor,
   assets,
@@ -247,7 +247,7 @@ function Gallery({
   onSelect,
   onOpen,
 }: {
-  moveRowRef: RefObject<MoveGridRow | null>;
+  moveSelectionRef: RefObject<MoveGridSelection | null>;
   video: boolean;
   layoutAnchor: RefObject<GridAnchor | null>;
   assets: Asset[];
@@ -284,15 +284,22 @@ function Gallery({
     initialOffset,
   });
   const focusAfterMove = useRef<string | null>(null);
-  useImperativeHandle(moveRowRef, () => (direction) => {
+  useImperativeHandle(moveSelectionRef, () => (direction, step) => {
     const index = assets.findIndex((asset) => asset.id === active);
-    if (index < 0 || !selected.length) return false;
-    const targetRow = Math.floor(index / columns) + direction;
-    if (targetRow < 0 || targetRow * columns >= assets.length) return true;
-    const target = assets[Math.min(targetRow * columns + (index % columns), assets.length - 1)];
+    let targetIndex: number;
+    if (step === 'row') {
+      if (index < 0 || !selected.length) return false;
+      const targetRow = Math.floor(index / columns) + direction;
+      if (targetRow < 0 || targetRow * columns >= assets.length) return true;
+      targetIndex = Math.min(targetRow * columns + (index % columns), assets.length - 1);
+    } else {
+      const start = active ? index : 0;
+      targetIndex = Math.max(0, Math.min(start + direction, assets.length - 1));
+    }
+    const target = assets[targetIndex];
     focusAfterMove.current = target.id;
     onSelect(target.id, false, false);
-    virtual.scrollToIndex(targetRow, {
+    virtual.scrollToIndex(Math.floor(targetIndex / columns), {
       align: rowHeight > (parent.current?.clientHeight ?? 0) ? 'start' : 'auto',
     });
     return true;
@@ -605,7 +612,7 @@ export function App() {
     () => localStorage.getItem('grove-sidebar-hidden') === 'true',
   );
   const layoutAnchor = useRef<GridAnchor | null>(null);
-  const moveGridRow = useRef<MoveGridRow | null>(null);
+  const moveGridSelection = useRef<MoveGridSelection | null>(null);
   const toggleSidebar = () => {
     const grid = document.querySelector<HTMLElement>('.gallery-viewport');
     layoutAnchor.current = null;
@@ -1143,12 +1150,14 @@ export function App() {
     setMode('grid');
     setDetail(false);
   };
-  const move = (delta: number) => {
-    const queue =
-      mode === 'grid' ? visible.map((a) => a.id) : mode === 'review' ? reviewQueue : compareIds;
+  const move = (delta: -1 | 1) => {
+    if (mode === 'grid') {
+      moveGridSelection.current?.(delta, 'item');
+      return;
+    }
+    const queue = mode === 'review' ? reviewQueue : compareIds;
     const id = nextId(queue, active || queue[0], delta);
     setActive(id);
-    if (mode === 'grid') setSelected([id]);
     setDetail(false);
     setViewports({});
   };
@@ -1325,7 +1334,7 @@ export function App() {
         (e.target === document.body ||
           (e.target instanceof Element && e.target.closest('.gallery-viewport')))
       ) {
-        if (moveGridRow.current?.(e.key === 'ArrowUp' ? -1 : 1)) e.preventDefault();
+        if (moveGridSelection.current?.(e.key === 'ArrowUp' ? -1 : 1, 'row')) e.preventDefault();
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
         move(e.key === 'ArrowRight' ? 1 : -1);
@@ -2091,7 +2100,7 @@ export function App() {
             <div className="gallery-container">
               {visible.length ? (
                 <Gallery
-                  moveRowRef={moveGridRow}
+                  moveSelectionRef={moveGridSelection}
                   layoutAnchor={layoutAnchor}
                   key={medium + branch}
                   video={videoView}
