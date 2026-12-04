@@ -1,5 +1,5 @@
 //! Independent recordings share the occurrence catalog with photos.
-use crate::{catalog::Result, imaging, AppState};
+use crate::{AppState, catalog::Result, imaging};
 use std::{
     collections::HashMap,
     fs,
@@ -85,6 +85,7 @@ unsafe extern "C" {
         seconds: *mut f64,
         length: *mut usize,
     ) -> *mut u8;
+    fn grove_movie_creation_time(path: *const std::ffi::c_char) -> *mut std::ffi::c_char;
     fn grove_video_free(pointer: *mut u8);
     fn grove_video_player(
         paths: *const std::ffi::c_char,
@@ -103,6 +104,31 @@ unsafe extern "C" {
     );
     fn grove_video_close();
 }
+pub fn capture_time(path: &Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::{
+            ffi::{CStr, CString},
+            os::unix::ffi::OsStrExt,
+        };
+        let path = CString::new(path.as_os_str().as_bytes()).ok()?;
+        unsafe {
+            let raw = grove_movie_creation_time(path.as_ptr());
+            if raw.is_null() {
+                return None;
+            }
+            let value = CStr::from_ptr(raw).to_str().ok().map(str::to_owned);
+            grove_video_free(raw.cast());
+            value
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 #[derive(serde::Serialize)]
 pub struct Card {
     seconds: f64,

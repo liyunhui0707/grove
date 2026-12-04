@@ -17,8 +17,8 @@ async function installLibrary(page: Page, videoCount = 0) {
       width: 320,
       height: 240,
       bytes: 10000,
-      modified: i,
-      captured: null,
+      modified: i === 2 ? Date.UTC(2022, 0, 1) : i,
+      captured: i === 0 ? '2024:01:02 10:00:00' : i === 1 ? '2020-01-02T10:00:00Z' : null,
       rating: JSON.parse(localStorage.getItem(`rating-${i}`) || 'null'),
       revision: 0,
       format: 'jpg',
@@ -27,6 +27,7 @@ async function installLibrary(page: Page, videoCount = 0) {
       ...asset,
       id: `video-${i}`,
       name: `clip-${String(i).padStart(2, '0')}.mp4`,
+      relative: `clip-${String(i).padStart(2, '0')}.mp4`,
       format: 'mp4',
     }));
     const library = new Map([...assets, ...videos].map((asset) => [asset.id, asset]));
@@ -298,6 +299,50 @@ for (const video of [false, true]) {
   });
 }
 
+for (const video of [false, true]) {
+  test(`selected batch and time sources survive ${video ? 'video' : 'photo'} review`, async ({
+    page,
+  }) => {
+    await installLibrary(page, 5);
+    await page.goto('/');
+    await page.locator('.welcome').getByRole('button', { name: '打开媒体文件夹' }).click();
+    if (video) await page.getByRole('button', { name: '所有视频 5', exact: true }).click();
+    const medium = video ? '视频' : '照片';
+    const grid = page.getByLabel(medium + '网格');
+    const card = (n: number) => grid.locator(`[data-asset-id="${video ? 'video' : 'photo'}-${n}"]`);
+    for (const n of [0, 1, 2]) await card(n).locator('.select-photo').click();
+    await page.getByRole('button', { name: '查看已选', exact: true }).click();
+    await page.getByLabel('排序方式').selectOption('date');
+    await expect(grid.locator('.sort-time')).toHaveText([
+      /^拍摄时间/,
+      /^文件修改时间/,
+      /^拍摄时间/,
+    ]);
+    await expect(grid.locator('.photo-card').nth(1)).toHaveAttribute(
+      'data-asset-id',
+      video ? 'video-2' : 'photo-2',
+    );
+    await card(0).locator('.photo-open').dblclick();
+    if (video) {
+      await page.evaluate(() => {
+        const emit = (window as any).movieEvent;
+        emit({ action: 'select', id: 'video-2' });
+        emit({ action: 'closed', id: 'video-2' });
+      });
+    } else {
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('Escape');
+    }
+    await expect(card(2).locator('.photo-open')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(card(1).locator('.photo-open')).toBeFocused();
+    await expect(grid.locator('.selected')).toHaveCount(3);
+    await page.getByRole('button', { name: '导出' + medium + '副本', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '导出' + medium + '副本' });
+    for (const n of [0, 1, 2])
+      await expect(dialog).toContainText(video ? `clip-0${n}.mp4` : name(n));
+  });
+}
 test('return task locates the last reviewed occurrence before comparison and picks export', async ({
   page,
 }) => {

@@ -67,6 +67,7 @@ import {
   companionLabel,
   filterAssets,
   gridColumns,
+  mediaTime,
   isTyping,
   nextId,
   nextRemaining,
@@ -101,6 +102,7 @@ type History = {
   compare: string[];
   mode: Mode;
   selection: string[];
+  selectedOnly: boolean;
   filter: Filter;
   search: string;
   sort: Sort;
@@ -231,9 +233,27 @@ function Thumbnail({ asset }: { asset: Asset }) {
 }
 type GridAnchor = { id: string; top: number; width: number };
 type MoveGridSelection = (direction: -1 | 1, step: 'item' | 'row') => boolean;
+const timeFormat = new Intl.DateTimeFormat('zh-CN', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+});
+function SortTime({ asset }: { asset: Asset }) {
+  const { timestamp, source } = mediaTime(asset);
+  return (
+    <small className="sort-time">
+      {source} · {timeFormat.format(timestamp)}
+    </small>
+  );
+}
 function Gallery({
   moveSelectionRef,
   video,
+  showTime,
   layoutAnchor,
   assets,
   selected,
@@ -250,6 +270,7 @@ function Gallery({
 }: {
   moveSelectionRef: RefObject<MoveGridSelection | null>;
   video: boolean;
+  showTime: boolean;
   layoutAnchor: RefObject<GridAnchor | null>;
   assets: Asset[];
   selected: string[];
@@ -454,6 +475,7 @@ function Gallery({
                   <span title={asset.relative}>
                     {asset.name}
                     {asset.uncertainPair && ' · 配对待核对'}
+                    {showTime && <SortTime asset={asset} />}
                   </span>
                   <RatingBadge value={asset.rating} />
                 </div>
@@ -793,11 +815,11 @@ export function App() {
         : '';
     if (single) {
       setActive(target);
-      setSelected(target ? [target] : []);
+      if (!selectedOnly) setSelected(target ? [target] : []);
     }
     setGridReturnTarget(target || null);
     setReturnRequest(null);
-  }, [returnRequest, visible, mode, saving, filter]);
+  }, [returnRequest, visible, mode, saving, filter, selectedOnly]);
   const orderedSelection = useMemo(
     () => filterAssets(assets, 'all', '', sort).filter((a) => selected.includes(a.id)),
     [assets, selected, sort],
@@ -1128,7 +1150,7 @@ export function App() {
       setSelected((current) =>
         current.includes(id) ? current.filter((i) => i !== id) : [...current, id],
       );
-    else setSelected([id]);
+    else if (!selectedOnly) setSelected([id]);
     setActive(id);
   };
   const playClips = (id: string, clips = visible.map((a) => a.id)) => {
@@ -1148,7 +1170,7 @@ export function App() {
         }
         if (event.action === 'select') {
           setActive(event.id);
-          if (mode === 'grid') setSelected([event.id]);
+          if (mode === 'grid' && !selectedOnly) setSelected([event.id]);
         } else {
           const view = snapshot.current;
           const next =
@@ -1250,7 +1272,8 @@ export function App() {
       queue: [...reviewQueue],
       compare: [...compareIds],
       mode,
-      selection: explicitId && mode === 'grid' ? [explicitId] : [...selected],
+      selection: explicitId && mode === 'grid' && !selectedOnly ? [explicitId] : [...selected],
+      selectedOnly,
       filter,
       search,
       sort,
@@ -1314,7 +1337,8 @@ export function App() {
       setCompareIds(entry.compare);
       const returnedFromReview = mode === 'grid' && entry.mode === 'review';
       setMode(returnedFromReview ? 'grid' : entry.mode);
-      setSelected(returnedFromReview ? [entry.active] : entry.selection);
+      setSelected(returnedFromReview && !entry.selectedOnly ? [entry.active] : entry.selection);
+      setSelectedOnly(entry.selectedOnly);
       if (entry.mode === 'grid' || returnedFromReview) setGridReturnTarget(entry.active);
       setFilter(entry.filter);
       setSearch(entry.search);
@@ -2171,6 +2195,7 @@ export function App() {
                   layoutAnchor={layoutAnchor}
                   key={medium + branch}
                   video={videoView}
+                  showTime={sort === 'date'}
                   assets={visible}
                   selected={selected}
                   active={active}
@@ -2636,6 +2661,7 @@ export function App() {
                 compare: [...compareIds],
                 mode,
                 selection: [...selected],
+                selectedOnly,
                 filter,
                 search,
                 sort,

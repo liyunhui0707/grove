@@ -1276,7 +1276,7 @@ fn scan_directory(
                             .duration_since(UNIX_EPOCH)
                             .unwrap_or_default()
                             .as_millis() as u64,
-                        captured: None,
+                        captured: video::capture_time(path),
                         companions: Default::default(),
                     },
                 }))
@@ -1359,6 +1359,28 @@ fn scan_directory(
             } else {
                 (width, height, captured)
             };
+            let captured = captured.map(|mut date| {
+                if let Some(exif::Value::Ascii(values)) = exif
+                    .as_ref()
+                    .and_then(|e| e.get_field(exif::Tag::OffsetTimeOriginal, exif::In::PRIMARY))
+                    .map(|field| &field.value)
+                    && let Some(offset) = values.first().and_then(|v| std::str::from_utf8(v).ok())
+                    && matches!(
+                        offset.as_bytes(),
+                        [
+                            b'+' | b'-',
+                            b'0'..=b'9',
+                            b'0'..=b'9',
+                            b':',
+                            b'0'..=b'9',
+                            b'0'..=b'9'
+                        ]
+                    )
+                {
+                    date.push_str(offset);
+                }
+                date
+            });
             let parent = path.parent().ok_or("照片路径无效")?;
             if !resource_index.contains_key(parent) {
                 resource_index.insert(parent.to_path_buf(), resources::directory(parent)?);

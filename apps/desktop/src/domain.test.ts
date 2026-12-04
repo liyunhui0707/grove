@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   filterAssets,
+  mediaTime,
   nextId,
   nextComparisonId,
   applyChanges,
@@ -90,4 +91,21 @@ it('sorts natural photo names while retaining distinct occurrences and all seven
   expect(filterAssets(rows, 'unreviewed', '', 'name').map((a) => a.id)).toEqual(['id-0']);
   expect(filterAssets(rows, 'reject', '', 'name').map((a) => a.id)).toEqual(['id-1']);
   expect(rows.map((a) => a.rating)).toEqual([null, 0, 1, 2, 3, 4, 5]);
+});
+
+it('uses valid capture times including the epoch, and labels missing or invalid dates as file times', () => {
+  const sample = make('sample', null);
+  for (const captured of [null, 'unknown', '2023:02:29 12:00:00']) {
+    expect(mediaTime({ ...sample, captured })).toEqual({
+      timestamp: sample.modified,
+      source: '文件修改时间',
+    });
+  }
+  expect(mediaTime({ ...sample, captured: '1970-01-01T08:00:00+0800' })).toEqual({
+    timestamp: 0,
+    source: '拍摄时间',
+  });
+  expect(mediaTime({ ...sample, captured: '2024:02:29 23:15:36-03:00' }).timestamp).toBe(
+    Date.parse('2024-03-01T02:15:36Z'),
+  );
 });

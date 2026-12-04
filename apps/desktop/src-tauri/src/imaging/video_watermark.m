@@ -21,6 +21,26 @@ static char *jsonResult(NSDictionary *dict) {
           ?: "{}");
 }
 
+static NSString *movieCreationTime(AVAsset *asset, NSArray<AVMetadataItem *> *metadata) {
+  AVMetadataItem *created =
+      [AVMetadataItem metadataItemsFromArray:metadata
+                        filteredByIdentifier:AVMetadataIdentifierQuickTimeMetadataCreationDate].firstObject;
+  if (created.stringValue.length >= 10)
+    return created.stringValue;
+  NSDate *date = asset.creationDate.dateValue;
+  if (!date) return nil;
+  NSISO8601DateFormatter *format = [NSISO8601DateFormatter new];
+  return [format stringFromDate:date];
+}
+
+char *grove_movie_creation_time(const char *path) {
+  @autoreleasepool {
+    AVAsset *asset = movie(path);
+    NSString *value = movieCreationTime(asset, [asset metadataForFormat:AVMetadataFormatQuickTimeMetadata]);
+    return value ? strdup(value.UTF8String) : NULL;
+  }
+}
+
 char *grove_movie_metadata(const char *path) {
   @autoreleasepool {
     AVAsset *asset = movie(path);
@@ -37,21 +57,9 @@ char *grove_movie_metadata(const char *path) {
     NSMutableArray *metadata = [asset.commonMetadata mutableCopy];
     for (AVMetadataFormat format in asset.availableMetadataFormats)
       [metadata addObjectsFromArray:[asset metadataForFormat:format]];
-    AVMetadataItem *created =
-        [AVMetadataItem metadataItemsFromArray:metadata
-                          filteredByIdentifier:
-                              AVMetadataIdentifierQuickTimeMetadataCreationDate]
-            .firstObject;
-    NSString *date = created.stringValue;
-    if (date.length >= 10)
-      info[@"date"] = [date substringToIndex:10];
-    else if (asset.creationDate.dateValue) {
-      NSDateFormatter *format = [NSDateFormatter new];
-      format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-      format.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
-      format.dateFormat = @"yyyy-MM-dd";
-      info[@"date"] = [format stringFromDate:asset.creationDate.dateValue];
-    }
+    NSString *created = movieCreationTime(asset, metadata);
+    if (created.length >= 10)
+      info[@"date"] = [created substringToIndex:10];
     NSString *location =
         [AVMetadataItem
             metadataItemsFromArray:metadata

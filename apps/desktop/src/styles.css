@@ -1491,6 +1491,17 @@ nav {
   white-space: nowrap;
   color: var(--subtle);
 }
+.sort-time {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--muted);
+}
+.photo-caption:has(.sort-time) {
+  padding-block: 4px;
+}
 .rating-badge {
   display: flex;
   align-items: center;

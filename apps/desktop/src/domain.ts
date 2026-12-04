@@ -48,38 +48,51 @@ export type ScanEvent =
 export const ratingLabel = (r: Rating) =>
   r === null ? '未评分' : r === 0 ? '淘汰候选' : `${r} 星`;
 const photoNames = new Intl.Collator('zh-CN', { numeric: true });
+export function mediaTime(asset: Asset) {
+  const raw = asset.captured
+    ?.trim()
+    .replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3')
+    .replace(' ', 'T')
+    .replace(/([+-]\d{2})(\d{2})$/, '$1:$2');
+  // A camera can record an empty/invalid calendar date. Date.parse alone
+  // normalizes some impossible dates into the next month.
+  const day = raw?.match(/^(\d{4})-(\d{2})-(\d{2})(?:T|$)/);
+  if (day && raw) {
+    const midnight = new Date(day[0].slice(0, 10) + 'T00:00:00Z');
+    const timestamp = Date.parse(raw.length === 10 ? raw + 'T00:00:00' : raw);
+    if (Number.isFinite(timestamp) && midnight.getUTCDate() === Number(day[3])) {
+      return { timestamp, source: '拍摄时间' };
+    }
+  }
+  return { timestamp: asset.modified, source: '文件修改时间' };
+}
 export function filterAssets(assets: Asset[], filter: Filter, search: string, sort: Sort): Asset[] {
   const q = search.trim().toLocaleLowerCase();
-  return assets
-    .filter(
-      (a) =>
-        (!q || a.relative.toLocaleLowerCase().includes(q)) &&
-        (filter === 'all' ||
-          (filter === 'unreviewed'
-            ? a.rating === null
-            : filter === 'picks'
-              ? (a.rating ?? -1) >= 4
-              : filter === 'reject'
-                ? a.rating === 0
-                : a.rating === Number(filter))),
-    )
-    .sort((a, b) => {
-      if (sort === 'rating') {
-        const diff = (b.rating ?? -1) - (a.rating ?? -1);
-        if (diff) return diff;
-      }
-      if (sort === 'date') {
-        const time = (a: Asset) =>
-          a.captured
-            ? Date.parse(
-                a.captured.replace(/^(\d{4}):(\d{2}):(\d{2})/, '$1-$2-$3').replace(' ', 'T'),
-              ) || a.modified
-            : a.modified;
-        const diff = time(b) - time(a);
-        if (diff) return diff;
-      }
-      return photoNames.compare(a.relative, b.relative) || a.id.localeCompare(b.id);
-    });
+  const filtered = assets.filter(
+    (a) =>
+      (!q || a.relative.toLocaleLowerCase().includes(q)) &&
+      (filter === 'all' ||
+        (filter === 'unreviewed'
+          ? a.rating === null
+          : filter === 'picks'
+            ? (a.rating ?? -1) >= 4
+            : filter === 'reject'
+              ? a.rating === 0
+              : a.rating === Number(filter))),
+  );
+  const times =
+    sort === 'date' ? new Map(filtered.map((a) => [a.id, mediaTime(a).timestamp])) : null;
+  return filtered.sort((a, b) => {
+    if (sort === 'rating') {
+      const diff = (b.rating ?? -1) - (a.rating ?? -1);
+      if (diff) return diff;
+    }
+    if (times) {
+      const diff = times.get(b.id)! - times.get(a.id)!;
+      if (diff) return diff;
+    }
+    return photoNames.compare(a.relative, b.relative) || a.id.localeCompare(b.id);
+  });
 }
 export function applyChanges(assets: Asset[], changes: Change[]): Asset[] {
   const byId = new Map(changes.map((c) => [c.id, c]));
