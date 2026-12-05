@@ -255,6 +255,69 @@ fn overlapping_roots_move_one_photo_and_one_sidecar_from_either_root() {
     }
 }
 
+// Represent a pre-volume-UUID scan made on another mount of the same disk.
+fn add_old_mount_observation(s: &Scene) -> String {
+    let id = &s.targets[0].id;
+    let (_, path, _, key) = s.c.location(id).unwrap();
+    let meta = fs::metadata(&path).unwrap();
+    let local = imaging::identity_from_metadata(&meta).unwrap();
+    let (_, occurrence) = local.split_once(':').unwrap();
+    let old = format!("{}:{occurrence}", meta.dev() ^ 1);
+    assert!(key.starts_with("volume:"));
+    let old_id = Uuid::new_v4().to_string();
+    s.c.db
+        .execute(
+            "INSERT INTO assets(id,folder_id,path,identity) VALUES(?1,?2,?3,?4)",
+            params![old_id, s.folder, path, old],
+        )
+        .unwrap();
+    let obs = sidecar::capture(&s.root, Path::new(&path), &key);
+    sidecar::remember(&s.c, &old_id, &obs).unwrap();
+    old_id
+}
+
+#[test]
+fn untouched_old_mount_observation_does_not_veto_current_reject() {
+    let s = scene(&[Some(0)], false);
+    register_parent(&s, 0);
+    let old = add_old_mount_observation(&s);
+    let plan = prepare_scene(&s).unwrap();
+    assert_eq!(plan.items.len(), 1);
+    assert_eq!(s.c.location(&old).unwrap().2, 0);
+    // A sync or review appearing after confirmation must stop the pending plan.
+    s.c.db
+        .execute("INSERT INTO pending_xmp VALUES(?1,0)", [&old])
+        .unwrap();
+    assert!(
+        execute(
+            &s.c,
+            &s.roots,
+            plan,
+            &s.data,
+            &AtomicBool::new(false),
+            |_| {},
+            no_trash
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn old_mount_exception_requires_an_untouched_record_and_matching_occurrence() {
+    for sql in [
+        "UPDATE assets SET revision=2 WHERE id=?1",
+        "UPDATE assets SET rating=5 WHERE id=?1",
+        "UPDATE assets SET identity='9:88:None' WHERE id=?1",
+        "INSERT INTO xmp_jobs(token,asset_id,revision,source,target,staged,previous,desired,status)
+         VALUES('active',?1,0,'src','dest','stage','prev','xml','prepared')",
+        "UPDATE xmp_state SET error='conflict' WHERE id=?1",
+    ] {
+        let s = scene(&[Some(0)], false);
+        let old = add_old_mount_observation(&s);
+        s.c.db.execute(sql, [&old]).unwrap();
+        assert!(prepare_scene(&s).is_err(), "{sql}");
+    }
+}
 #[test]
 fn overlapping_root_conflicts_block_the_whole_batch_before_any_move() {
     for (change, reason) in [
@@ -372,6 +435,7 @@ fn native_generated_photo_and_xmp_go_to_trash_and_restore_without_overwrite() {
     assert_eq!(std::env::var("MG_RUN_TRASH_QA").as_deref(), Ok("1"));
     let s = scene(&[Some(0), Some(0)], true);
     register_parent(&s, 0);
+    add_old_mount_observation(&s);
     let p = prepare_scene(&s).unwrap();
     let checks: Vec<_> = p
         .items

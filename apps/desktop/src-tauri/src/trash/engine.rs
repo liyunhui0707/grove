@@ -72,6 +72,37 @@ fn verify(d: &Dir, f: &FileCheck, cancel: &AtomicBool) -> Result<()> {
     }
     Ok(())
 }
+// A legacy key used a mount-local device number in place of the volume UUID.
+// Compare the remaining inode and birth time only to recognize an obsolete scan;
+// this comparison must never authorize the selected file or relink catalog rows.
+fn old_mount_observation(current: &str, recorded: &str) -> bool {
+    let Some((_, occurrence)) = current
+        .strip_prefix("volume:")
+        .and_then(|s| s.split_once(':'))
+    else {
+        return false;
+    };
+    let Some((device, legacy_occurrence)) = recorded.split_once(':') else {
+        return false;
+    };
+    device.parse::<u64>().is_ok()
+        && occurrence == legacy_occurrence
+        && occurrence.contains(":Some(")
+}
+
+fn has_no_review_or_sync(c: &Catalog, id: &str) -> Result<bool> {
+    c.db.query_row(
+        "SELECT rating IS NULL AND revision=0
+            AND NOT EXISTS(SELECT 1 FROM history WHERE id=?1)
+            AND NOT EXISTS(SELECT 1 FROM pending_xmp WHERE id=?1)
+            AND NOT EXISTS(SELECT 1 FROM xmp_jobs WHERE asset_id=?1)
+         FROM assets WHERE id=?1",
+        [id],
+        |r| r.get(0),
+    )
+    .map_err(|e| e.to_string())
+}
+
 fn validate_item(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> {
     let (selected_folder, path, revision, key) = c.location(&i.id)?;
     let name = i
@@ -90,7 +121,7 @@ fn validate_item(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> 
     // Scanning overlapping roots creates one operational record per root.
     // Every record must agree about the one file group that will be moved.
     let mut stmt = c.db.prepare_cached(
-        "SELECT f.id, f.path, a.identity, a.rating,
+        "SELECT f.id, f.path, a.identity, a.rating, a.id,
                 EXISTS(SELECT 1 FROM xmp_jobs j WHERE j.asset_id=a.id AND j.status IN ('prepared','conflict')),
                 (s.target IS ?2 AND s.baseline IS ?3 AND s.error IS NULL)
          FROM folders f CROSS JOIN assets a LEFT JOIN xmp_state s ON s.id=a.id
@@ -103,22 +134,35 @@ fn validate_item(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> 
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<i32>>(3)?,
-                r.get::<_, bool>(4)?,
+                r.get::<_, String>(4)?,
                 r.get::<_, bool>(5)?,
+                r.get::<_, bool>(6)?,
             ))
         })
         .map_err(|e| e.to_string())?;
     let mut checked_folders = HashSet::new();
     for row in rows {
-        let (record_folder, record_root, identity, rating, active_job, xmp_matches) =
+        let (record_folder, record_root, identity, rating, record_id, active_job, xmp_matches) =
             row.map_err(|e| e.to_string())?;
-        if !checked_folders.insert(record_folder)
-            || !i.path.starts_with(&record_root)
-            || !files::equivalent_identity(root, &i.path, &i.files[0].identity, &identity)?
-        {
+        let current = &i.files[0].identity;
+        if !i.path.starts_with(&record_root) {
+            return Err(format!("「{name}」已不在登记的目录中，请重新扫描"));
+        }
+        if !files::equivalent_identity(root, &i.path, current, &identity)? {
+            if record_id != i.id
+                && rating.is_none()
+                && xmp_matches
+                && old_mount_observation(current, &identity)
+                && has_no_review_or_sync(c, &record_id)?
+            {
+                continue;
+            }
             return Err(format!(
-                "「{name}」的目录记录与当前文件身份不一致，请核对原文件"
+                "「{name}」在目录「{record_root}」中的文件身份与当前文件不一致，请核对原文件"
             ));
+        }
+        if !checked_folders.insert(record_folder) {
+            return Err(format!("「{name}」在同一目录有多条当前记录，请先核对"));
         }
         if rating != Some(0) {
             return Err(format!(
