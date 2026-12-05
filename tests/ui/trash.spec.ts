@@ -190,7 +190,7 @@ test('failed preparation is explicit and never enables destructive action', asyn
   await page.getByRole('button', { name: /^淘汰照片/ }).click();
   await page.getByRole('button', { name: '全选当前结果', exact: true }).click();
   await page.getByRole('button', { name: '移到废纸篓 · 已选 2 张', exact: true }).click();
-  await expect(page.getByRole('alert')).toContainText('废纸篓操作未完成');
+  await expect(page.getByRole('alert').getByText(/XMP 已变化，请重新扫描/)).toBeVisible();
   await expect(
     page.getByRole('button', { name: '确认移到废纸篓 · 2 张', exact: true }),
   ).toBeDisabled();

@@ -181,12 +181,19 @@ export function TrashDialog({
           </div>
         )}
         <div className="move-body">
-          {error && (
-            <TaskError
-              error={error}
-              title="废纸篓操作未完成"
-              hint="请核对详细原因、原目录和废纸篓。不会自动重试；文件结果以操作记录为准。"
-            />
+          {error && !report && selection.length > 0 ? (
+            <div className="task-error" role="alert">
+              <strong>移到废纸篓前核对未通过</strong>
+              <p>{error}</p>
+            </div>
+          ) : (
+            error && (
+              <TaskError
+                error={error}
+                title="废纸篓操作未完成"
+                hint="请核对详细原因、原目录和废纸篓。不会自动重试；文件结果以操作记录为准。"
+              />
+            )
           )}
           {preparing && (
             <p role="status">

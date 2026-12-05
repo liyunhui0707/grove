@@ -72,54 +72,72 @@ fn verify(d: &Dir, f: &FileCheck, cancel: &AtomicBool) -> Result<()> {
     }
     Ok(())
 }
-fn binding(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> {
-    let (f, p, rev, key) = c.location(&i.id)?;
-    let rating: Option<i32> =
-        c.db.query_row("SELECT rating FROM assets WHERE id=?1", [&i.id], |r| {
-            r.get(0)
-        })
-        .map_err(|e| e.to_string())?;
-    if f != folder || Path::new(&p) != i.path || rev != i.revision || rating != Some(0) {
-        return Err("只允许所选的 0 分照片；位置或评分已变化，请重新核对".into());
+fn validate_item(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> {
+    let (selected_folder, path, revision, key) = c.location(&i.id)?;
+    let name = i
+        .path
+        .strip_prefix(root)
+        .map_err(|_| "照片不在授权文件夹内")?
+        .display();
+    if selected_folder != folder || Path::new(&path) != i.path || revision != i.revision {
+        return Err(format!("「{name}」的位置或评分已变化，请重新核对"));
     }
-    if !files::equivalent_identity(root, &i.path, &i.files[0].identity, &key)? {
-        return Err("照片身份已变化，请重新扫描".into());
-    }
-    let conflicts: i64 =
-        c.db.query_row(
-            "SELECT count(*) FROM xmp_jobs WHERE asset_id=?1 AND status IN ('prepared','conflict')",
-            [&i.id],
-            |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    let duplicates: i64 =
-        c.db.query_row(
-            "SELECT count(*) FROM assets WHERE path=?1 AND id<>?2",
-            params![p, i.id],
-            |r| r.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-    if conflicts != 0 || duplicates != 0 {
-        return Err("该照片有未完成同步或重复目录记录，请先核对".into());
-    }
-    Ok(())
-}
-fn group(c: &Catalog, root: &Path, i: &Item) -> Result<()> {
     resources::refuse_incomplete_original_operation(&i.path, "移到废纸篓")?;
-    let (_, _, _, key) = c.location(&i.id)?;
     let obs = sidecar::capture(root, &i.path, &key);
     if let Some(e) = obs.error {
-        return Err(e);
+        return Err(format!("「{name}」：{e}"));
     }
-    let saved: (String, Option<String>, Option<String>) =
-        c.db.query_row(
-            "SELECT target,baseline,error FROM xmp_state WHERE id=?1",
-            [&i.id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .map_err(|_| "请重新扫描，核对 XMP 状态")?;
-    if saved.0 != obs.target || saved.1 != obs.xml || saved.2.is_some() {
-        return Err("XMP 已变化或有冲突，请先核对评分同步".into());
+    // Scanning overlapping roots creates one operational record per root.
+    // Every record must agree about the one file group that will be moved.
+    let mut stmt = c.db.prepare_cached(
+        "SELECT f.id, f.path, a.identity, a.rating,
+                EXISTS(SELECT 1 FROM xmp_jobs j WHERE j.asset_id=a.id AND j.status IN ('prepared','conflict')),
+                (s.target IS ?2 AND s.baseline IS ?3 AND s.error IS NULL)
+         FROM folders f CROSS JOIN assets a LEFT JOIN xmp_state s ON s.id=a.id
+         WHERE a.folder_id=f.id AND a.path=?1 ORDER BY f.id",
+    ).map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![path, obs.target, obs.xml], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<i32>>(3)?,
+                r.get::<_, bool>(4)?,
+                r.get::<_, bool>(5)?,
+            ))
+        })
+        .map_err(|e| e.to_string())?;
+    let mut checked_folders = HashSet::new();
+    for row in rows {
+        let (record_folder, record_root, identity, rating, active_job, xmp_matches) =
+            row.map_err(|e| e.to_string())?;
+        if !checked_folders.insert(record_folder)
+            || !i.path.starts_with(&record_root)
+            || !files::equivalent_identity(root, &i.path, &i.files[0].identity, &identity)?
+        {
+            return Err(format!(
+                "「{name}」的目录记录与当前文件身份不一致，请核对原文件"
+            ));
+        }
+        if rating != Some(0) {
+            return Err(format!(
+                "「{name}」在目录「{record_root}」中未标为 0 分，请核对评分"
+            ));
+        }
+        if active_job {
+            return Err(format!(
+                "「{name}」有未完成的评分同步，请在目录「{record_root}」核对评分同步"
+            ));
+        }
+        if !xmp_matches {
+            return Err(format!(
+                "「{name}」的 XMP 已变化或缺少可靠记录，请在目录「{record_root}」核对评分同步"
+            ));
+        }
+    }
+    if !checked_folders.contains(&folder) {
+        return Err(format!("「{name}」缺少当前目录记录，请重新扫描"));
     }
     if obs.xml.is_some() != (i.files.len() == 2)
         || (i.files.len() == 2 && obs.target != i.files[1].name)
@@ -201,8 +219,7 @@ pub fn prepare(
             parent_key: parent.key()?,
             files: checked,
         };
-        binding(c, &root, folder, &i)?;
-        group(c, &root, &i)?;
+        validate_item(c, &root, folder, &i)?;
         rows.push(Row {
             name: relative,
             status: "pending".into(),
@@ -315,8 +332,7 @@ fn execute(
         return Err("源文件夹授权或身份已变化，未开始移到废纸篓".into());
     }
     for i in &p.items {
-        binding(c, &p.root, p.report.source_folder, i)?;
-        group(c, &p.root, i)?;
+        validate_item(c, &p.root, p.report.source_folder, i)?;
         let d = Dir::open(i.path.parent().ok_or("照片路径无效")?)?;
         if !d.matches_key(&i.parent_key)? {
             return Err("照片父目录已被替换".into());
@@ -335,8 +351,7 @@ fn execute(
     let operation = (|| -> Result<()> {
         for (n, i) in p.items.iter().enumerate() {
             check_cancel(cancel)?;
-            binding(c, &p.root, p.report.source_folder, i)?;
-            group(c, &p.root, i)?;
+            validate_item(c, &p.root, p.report.source_folder, i)?;
             let d = Dir::open(i.path.parent().ok_or("照片路径无效")?)?;
             if !Dir::open(&p.root)?.matches_key(&p.root_key)? || !d.matches_key(&i.parent_key)? {
                 return Err("文件夹身份已变化，已停止".into());

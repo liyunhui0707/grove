@@ -15,9 +15,9 @@ fn scene(ratings: &[Option<i32>], xmp: bool) -> Scene {
 }
 fn scene_in(temp: tempfile::TempDir, ratings: &[Option<i32>], xmp: bool) -> Scene {
     let base = temp.path().canonicalize().unwrap();
-    let root = base.join("generated");
+    let root = base.join("library/generated");
     let data = base.join("runtime");
-    fs::create_dir(&root).unwrap();
+    fs::create_dir_all(&root).unwrap();
     fs::create_dir(&data).unwrap();
     let mut c = Catalog::open(&data.join("catalog.sqlite")).unwrap();
     let folder = c.folder(&root).unwrap();
@@ -190,6 +190,94 @@ fn completed_groups_count_photos_not_sidecars_and_preserve_rating_rows() {
             .all(|r| r.resources.iter().all(|f| f.status == "trashed"))
     );
 }
+// Index the same generated photo by opening its enclosing library as well.
+fn register_parent(s: &Scene, n: usize) -> (i64, Target) {
+    let root = s.root.parent().unwrap();
+    let parent = s.c.folder(root).unwrap();
+    let path = s.root.join(format!("generated-{n}.jpg"));
+    let key = imaging::identity(&path).unwrap();
+    let (id, rating, revision) = s.c.upsert(parent, &path, &key, None).unwrap();
+    assert_eq!(rating, Some(0));
+    sidecar::remember(&s.c, &id, &sidecar::capture(root, &path, &key)).unwrap();
+    (parent, Target { id, revision })
+}
+
+#[test]
+fn overlapping_roots_move_one_photo_and_one_sidecar_from_either_root() {
+    for from_parent in [true, false] {
+        let mut s = scene(&[Some(0)], true);
+        let child = s.targets[0].id.clone();
+        let (parent, target) = register_parent(&s, 0);
+        let parent_asset = target.id.clone();
+        if from_parent {
+            s.roots.insert(parent, s.root.parent().unwrap().into());
+            s.folder = parent;
+            s.targets = vec![target];
+        }
+        let plan = prepare_scene(&s).unwrap();
+        let out = s.data.join("simulated-trash");
+        fs::create_dir(&out).unwrap();
+        let report = execute(
+            &s.c,
+            &s.roots,
+            plan,
+            &s.data,
+            &AtomicBool::new(false),
+            |_| {},
+            |path, _| {
+                let destination = out.join(path.file_name().unwrap());
+                fs::rename(path, &destination).unwrap();
+                Ok(Some(destination.to_string_lossy().into_owned()))
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                report.completed,
+                report.items.len(),
+                report.items[0].resources.len()
+            ),
+            (1, 1, 2)
+        );
+        for resource in &report.items[0].resources {
+            let original = s.root.join(&resource.name);
+            assert!(!original.exists());
+            fs::rename(out.join(&resource.name), original).unwrap();
+        }
+        for id in [child, parent_asset] {
+            let (folder, path, revision, identity) = s.c.location(&id).unwrap();
+            let path = Path::new(&path);
+            assert_eq!(
+                s.c.upsert(folder, path, &identity, None).unwrap(),
+                (id, Some(0), revision)
+            );
+        }
+    }
+}
+
+#[test]
+fn overlapping_root_conflicts_block_the_whole_batch_before_any_move() {
+    for (change, reason) in [
+        ("UPDATE assets SET rating=NULL WHERE id=?1", "未标为 0 分"),
+        ("UPDATE assets SET rating=5 WHERE id=?1", "未标为 0 分"),
+        ("UPDATE assets SET identity='stale' WHERE id=?1", "身份"),
+        ("UPDATE xmp_state SET baseline='older' WHERE id=?1", "XMP"),
+        ("DELETE FROM xmp_state WHERE id=?1", "XMP"),
+        ("INSERT INTO xmp_jobs(token,asset_id,revision,source,target,staged,previous,desired,status)
+          VALUES('job',?1,1,'src','dest','stage','prev','xml','prepared')", "未完成的评分同步"),
+        ("INSERT INTO xmp_jobs(token,asset_id,revision,source,target,staged,previous,desired,status)
+          VALUES('job',?1,1,'src','dest','stage','prev','xml','conflict')", "未完成的评分同步"),
+    ] {
+        let s = scene(&[Some(0), Some(0)], false);
+        let (_, peer) = register_parent(&s, 1);
+        let plan = prepare_scene(&s).unwrap();
+        s.c.db.execute(change, [&peer.id]).unwrap();
+        let error = prepare_scene(&s).err().unwrap();
+        assert!(error.contains(reason) && error.contains("generated-1.jpg"), "{error}");
+        assert!(execute(&s.c, &s.roots, plan, &s.data, &AtomicBool::new(false), |_| {}, no_trash).is_err());
+        assert!(s.root.join("generated-0.jpg").is_file());
+    }
+}
 #[test]
 fn partial_sidecar_failure_is_visible_and_does_not_continue_other_photos() {
     let s = scene(&[Some(0), Some(0)], true);
@@ -283,6 +371,7 @@ fn stable_reference_follows_checked_occurrence_instead_of_path_replacement() {
 fn native_generated_photo_and_xmp_go_to_trash_and_restore_without_overwrite() {
     assert_eq!(std::env::var("MG_RUN_TRASH_QA").as_deref(), Ok("1"));
     let s = scene(&[Some(0), Some(0)], true);
+    register_parent(&s, 0);
     let p = prepare_scene(&s).unwrap();
     let checks: Vec<_> = p
         .items
