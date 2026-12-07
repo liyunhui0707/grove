@@ -1,10 +1,10 @@
-# Grove 0.17.1 安装与更新
+# Grove 0.18.0 安装与更新
 
 ## 在 Mac 上开始使用
 
 [首次安装图解（PDF，含 macOS 安全提示实图）](first-install.pdf)
 
-1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.17.1 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.17.1/Grove-0.17.1-macOS-arm64.dmg)
+1. 在苹果菜单的「关于本机」查看芯片。此版供 Apple 芯片（M 系列）Mac 使用。[下载 Grove 0.18.0 安装包（DMG）](https://github.com/liyunhui0707/grove/releases/download/v0.18.0/Grove-0.18.0-macOS-arm64.dmg)
 2. 双击 DMG，将 Grove 拖入旁边的 Applications（应用程序）文件夹。从「应用程序」打开 Grove，再推出磁盘映像。
 3. 点「体验示例图库」，或点「打开文件夹」选择一个装有照片或视频的普通文件夹。点「所有照片」或「所有视频」，选一项按 5，即可标出第一件精选。
 
