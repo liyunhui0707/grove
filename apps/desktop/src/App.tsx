@@ -782,12 +782,17 @@ export function App() {
   useEffect(() => {
     if (
       playerSession.current &&
-      (exportOpen || watermarkOpen || loading || backupsOpen || relocationOpen)
+      (exportOpen ||
+        watermarkOpen ||
+        loading ||
+        backupsOpen ||
+        relocationOpen ||
+        trashSelection !== null)
     ) {
       playerSession.current = '';
       void bridge.closeVideo().catch(() => {});
     }
-  }, [exportOpen, watermarkOpen, loading, backupsOpen, relocationOpen]);
+  }, [exportOpen, watermarkOpen, loading, backupsOpen, relocationOpen, trashSelection]);
   const scanGeneration = useRef(0);
   const scrollOffset = useRef(0);
   const [gridReturnTarget, setGridReturnTarget] = useState<string | null>(null);
@@ -2142,7 +2147,7 @@ export function App() {
           </section>
         ) : mode === 'grid' ? (
           <>
-            {!videoView && filter === 'reject' && !selectedOnly && (
+            {filter === 'reject' && !selectedOnly && (
               <div className="reject-actions" aria-label="淘汰候选操作">
                 <button
                   className="button subtle"
@@ -2172,7 +2177,7 @@ export function App() {
                   }}
                 >
                   <Trash2 size={16} />
-                  移到废纸篓{selected.length ? ` · 已选 ${selected.length} 张` : ''}
+                  移到废纸篓{selected.length ? ` · 已选 ${selected.length} ${unit}` : ''}
                 </button>
                 <button
                   className="button subtle"
@@ -2185,7 +2190,7 @@ export function App() {
                   操作记录
                 </button>
                 {hiddenSelected > 0 && <span>请取消隐藏选择，或重新全选当前结果后再处理。</span>}
-                {!selected.length && <span>勾选照片后可移到系统废纸篓。</span>}
+                {!selected.length && <span>勾选{medium}后可移到系统废纸篓。</span>}
               </div>
             )}
             <div className="gallery-container">
@@ -2581,12 +2586,14 @@ export function App() {
       </main>
       {trashSelection !== null && folder && (
         <TrashDialog
+          video={videoView}
           folder={folder}
           assets={trashSelection}
           onClose={(changed) => {
             setTrashSelection(null);
             if (changed)
               void open(false, folder, {
+                video: videoView,
                 mode: 'grid',
                 active: '',
                 filter: 'reject',

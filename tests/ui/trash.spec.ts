@@ -1,12 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
-async function scene(page: Page) {
+async function scene(page: Page, withVideo = false) {
   await page.route('http://grove-qa.invalid/**', (r) =>
     r.fulfill({
       contentType: 'image/svg+xml',
       body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><path fill="#637b68" d="M0 0h40v30H0z"/></svg>',
     }),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((withVideo) => {
     const callbacks = new Map<number, Function>();
     let count = 0;
     const assets = Array.from({ length: 4 }, (_, n) => ({
@@ -23,6 +23,16 @@ async function scene(page: Page) {
       revision: 1,
       format: 'jpg',
     }));
+    const videos = withVideo
+      ? assets.map((a, i) => ({
+          ...a,
+          id: `video-${i}`,
+          name: `clip-${i}.mp4`,
+          relative: `clip-${i}.mp4`,
+          format: 'mp4',
+        }))
+      : [];
+    const media = [...assets, ...videos];
     const qa = {
       calls: [] as { cmd: string; args: any }[],
       hold: false,
@@ -57,7 +67,12 @@ async function scene(page: Page) {
             return;
           if (['load_workspace', 'load_watermark_style'].includes(cmd)) return null;
           if (cmd === 'choose_folder') return { id: 1, name: 'Generated library', demo: false };
+          if (cmd === 'video_card') return { seconds: 4, poster: null };
           if (cmd === 'scan_folder') {
+            args.onEvent.onmessage({
+              kind: 'videos',
+              items: videos.filter((v: any) => !v.trashed),
+            });
             args.onEvent.onmessage({ kind: 'batch', items: assets.filter((a: any) => !a.trashed) });
             args.onEvent.onmessage({
               kind: 'done',
@@ -66,10 +81,11 @@ async function scene(page: Page) {
             });
             return;
           }
-          if (cmd === 'trash_history') return history;
+          if (cmd === 'trash_history') return history.filter((r) => r.video === args.video);
           if (cmd === 'prepare_trash') {
             if (qa.fail) throw Error('XMP 已变化，请重新扫描');
             report = {
+              video: args.video,
               id: 'owned-generated-job',
               created: 1,
               sourceFolder: 1,
@@ -78,15 +94,17 @@ async function scene(page: Page) {
               completed: 0,
               message: null,
               items: args.targets.map((t: any) => ({
-                name: assets.find((a) => a.id === t.id)!.name,
+                name: media.find((a) => a.id === t.id)!.name,
                 status: 'pending',
                 resources: [
                   {
-                    name: assets.find((a) => a.id === t.id)!.name,
+                    name: media.find((a) => a.id === t.id)!.name,
                     status: 'pending',
                     destination: null,
                   },
-                  { name: 'generated.xmp', status: 'pending', destination: null },
+                  ...(args.video
+                    ? []
+                    : [{ name: 'generated.xmp', status: 'pending', destination: null }]),
                 ],
               })),
             };
@@ -108,7 +126,7 @@ async function scene(page: Page) {
                 })),
               })),
             };
-            for (const asset of assets)
+            for (const asset of media)
               if (report.items.some((r: any) => r.name === asset.name))
                 Object.assign(asset, { trashed: true });
             history = [report];
@@ -119,7 +137,7 @@ async function scene(page: Page) {
         },
       },
     });
-  });
+  }, withVideo);
   await page.goto('/');
   await page
     .locator('.welcome')
@@ -229,4 +247,38 @@ test('dialog remains usable in a small dark window and traps focus; processing b
       () => (window as any).qa.calls.filter((c: any) => c.cmd === 'confirm_trash').length,
     ),
   ).toBe(1);
+});
+
+test('rejected videos select only visible clips, confirm and refresh the video view', async ({
+  page,
+}) => {
+  await scene(page, true);
+  await page.getByRole('button', { name: /^所有视频/ }).click();
+  await page.getByRole('button', { name: '选择 clip-2.mp4', exact: true }).click();
+  await page.getByRole('button', { name: /^淘汰视频/ }).click();
+  const trash = page.locator('.trash-trigger');
+  await expect(trash).toBeDisabled();
+  await page.getByRole('button', { name: '全选当前结果' }).click();
+  await trash.click();
+  const dialog = page.getByRole('dialog', { name: '移到废纸篓' });
+  await expect(dialog.getByText('仅处理已选的 2 段 0 分视频')).toBeVisible();
+  await expect(dialog.locator('.trash-files > li')).toHaveCount(2);
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await trash.click();
+  await dialog.getByRole('button', { name: '确认移到废纸篓 · 2 段' }).click();
+  await dialog.getByRole('button', { name: '完成并刷新视频' }).click();
+  await expect(page.locator('.nav-item.active')).toContainText('淘汰视频');
+  await expect(page.locator('.photo-card')).toHaveCount(0);
+  await page.getByRole('button', { name: '操作记录', exact: true }).click();
+  await page.getByText('最近操作记录（1）').click();
+  await expect(dialog.getByText(/2\/2 段/)).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as any).qa.calls.filter((c: any) => c.cmd === 'confirm_trash').length,
+    ),
+  ).toBe(1);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^所有照片/ }).click();
+  await page.getByRole('button', { name: /^淘汰照片/ }).click();
+  await expect(page.locator('.photo-card')).toHaveCount(2);
 });

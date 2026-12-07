@@ -12,6 +12,7 @@ bool grove_movie_matches(const char *path, const char *identifier) {
         if (![asset tracksWithMediaType:AVMediaTypeVideo].count) return false;
         NSArray *items = [AVMetadataItem metadataItemsFromArray:[asset metadataForFormat:AVMetadataFormatQuickTimeMetadata]
                                            filteredByIdentifier:AVMetadataIdentifierQuickTimeMetadataContentIdentifier];
+        if (!identifier) return items.count > 0;
         if (items.count != 1) return false;
         NSString *value = [items.firstObject stringValue];
         if (!value) return false;

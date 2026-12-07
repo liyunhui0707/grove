@@ -108,12 +108,17 @@ fn validate_item(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> 
     let name = i
         .path
         .strip_prefix(root)
-        .map_err(|_| "照片不在授权文件夹内")?
+        .map_err(|_| "文件不在授权文件夹内")?
         .display();
     if selected_folder != folder || Path::new(&path) != i.path || revision != i.revision {
         return Err(format!("「{name}」的位置或评分已变化，请重新核对"));
     }
-    resources::refuse_incomplete_original_operation(&i.path, "移到废纸篓")?;
+    let video = crate::video::is_video(&i.path);
+    if video {
+        crate::video::check_trash(&i.path).map_err(|e| format!("「{name}」：{e}"))?;
+    } else {
+        resources::refuse_incomplete_original_operation(&i.path, "移到废纸篓")?;
+    }
     let obs = sidecar::capture(root, &i.path, &key);
     if let Some(e) = obs.error {
         return Err(format!("「{name}」：{e}"));
@@ -123,12 +128,12 @@ fn validate_item(c: &Catalog, root: &Path, folder: i64, i: &Item) -> Result<()> 
     let mut stmt = c.db.prepare_cached(
         "SELECT f.id, f.path, a.identity, a.rating, a.id,
                 EXISTS(SELECT 1 FROM xmp_jobs j WHERE j.asset_id=a.id AND j.status IN ('prepared','conflict')),
-                (s.target IS ?2 AND s.baseline IS ?3 AND s.error IS NULL)
+                ((?4 AND s.id IS NULL) OR (s.target IS ?2 AND s.baseline IS ?3 AND s.error IS NULL))
          FROM folders f CROSS JOIN assets a LEFT JOIN xmp_state s ON s.id=a.id
          WHERE a.folder_id=f.id AND a.path=?1 ORDER BY f.id",
     ).map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map(params![path, obs.target, obs.xml], |r| {
+        .query_map(params![path, obs.target, obs.xml, video], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,
@@ -195,14 +200,15 @@ pub fn prepare(
     roots: &HashMap<i64, PathBuf>,
     folder: i64,
     targets: &[Target],
+    video: bool,
     cancel: &AtomicBool,
 ) -> Result<Plan> {
     if targets.is_empty() || targets.len() > LIMIT {
-        return Err("请明确选择 1–100 张 0 分照片；不会自动删除全部淘汰候选".into());
+        return Err("每批请选择 1–100 个已评为 0 分的项目".into());
     }
     let root = roots
         .get(&folder)
-        .ok_or("请先重新打开并授权照片文件夹")?
+        .ok_or("请先重新打开并授权文件夹")?
         .clone();
     let dir = Dir::open(&root)?;
     let mut ids = HashSet::new();
@@ -212,13 +218,13 @@ pub fn prepare(
     for t in targets {
         check_cancel(cancel)?;
         if !ids.insert(&t.id) {
-            return Err("重复选择同一照片".into());
+            return Err("重复选择同一文件".into());
         }
         let (_, path, _, _) = c.location(&t.id)?;
         let path = PathBuf::from(path);
         let relative = path
             .strip_prefix(&root)
-            .map_err(|_| "照片不在授权文件夹内")?
+            .map_err(|_| "文件不在授权文件夹内")?
             .to_string_lossy()
             .into_owned();
         if relative.is_empty()
@@ -229,15 +235,18 @@ pub fn prepare(
                 )
             })
         {
-            return Err("照片路径无效".into());
+            return Err("文件路径无效".into());
         }
-        if !path.extension().is_some_and(|e| {
-            ["jpg", "jpeg", "png", "webp", "heic", "heif"]
-                .contains(&e.to_string_lossy().to_lowercase().as_str())
-        }) {
-            return Err("只处理支持的静态照片".into());
+        if video != crate::video::is_video(&path)
+            || (!video
+                && !path.extension().is_some_and(|e| {
+                    ["jpg", "jpeg", "png", "webp", "heic", "heif"]
+                        .contains(&e.to_string_lossy().to_lowercase().as_str())
+                }))
+        {
+            return Err("所选文件与当前媒体类型不一致，请重新选择".into());
         }
-        let parent = Dir::open(path.parent().ok_or("照片路径无效")?)?;
+        let parent = Dir::open(path.parent().ok_or("文件路径无效")?)?;
         let name = path
             .file_name()
             .and_then(|v| v.to_str())
@@ -247,6 +256,9 @@ pub fn prepare(
         let obs = sidecar::capture(&root, &path, &key);
         if let Some(e) = obs.error {
             return Err(e);
+        }
+        if video && obs.xml.is_some() {
+            return Err(format!("「{relative}」有关联 XMP，请核对后再处理"));
         }
         if obs.xml.is_some() {
             checked.push(fingerprint(&parent, &obs.target, cancel)?);
@@ -285,6 +297,7 @@ pub fn prepare(
         root_key: dir.key()?,
         items,
         report: Report {
+            video,
             id: Uuid::new_v4().to_string(),
             created: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -377,9 +390,9 @@ fn execute(
     }
     for i in &p.items {
         validate_item(c, &p.root, p.report.source_folder, i)?;
-        let d = Dir::open(i.path.parent().ok_or("照片路径无效")?)?;
+        let d = Dir::open(i.path.parent().ok_or("文件路径无效")?)?;
         if !d.matches_key(&i.parent_key)? {
-            return Err("照片父目录已被替换".into());
+            return Err("文件父目录已被替换".into());
         }
         for f in &i.files {
             verify(&d, f, cancel)?;
@@ -396,7 +409,7 @@ fn execute(
         for (n, i) in p.items.iter().enumerate() {
             check_cancel(cancel)?;
             validate_item(c, &p.root, p.report.source_folder, i)?;
-            let d = Dir::open(i.path.parent().ok_or("照片路径无效")?)?;
+            let d = Dir::open(i.path.parent().ok_or("文件路径无效")?)?;
             if !Dir::open(&p.root)?.matches_key(&p.root_key)? || !d.matches_key(&i.parent_key)? {
                 return Err("文件夹身份已变化，已停止".into());
             }
@@ -460,7 +473,7 @@ pub fn run(
         })
     })
 }
-pub fn history(data: &Path) -> Result<Vec<Report>> {
+pub fn history(data: &Path, video: bool) -> Result<Vec<Report>> {
     let root = journal(data)?;
     let mut reports = Vec::new();
     for entry in fs::read_dir(&root.path)
@@ -496,7 +509,9 @@ pub fn history(data: &Path) -> Result<Vec<Report>> {
                 r.status = "interrupted".into();
                 r.message = Some("上次操作中断。标为待核对的文件可能已移到废纸篓，请核对原目录与废纸篓；不会自动重试。".into());
             }
-            reports.push(r);
+            if r.video == video {
+                reports.push(r);
+            }
         }
     }
     reports.sort_by_key(|r| std::cmp::Reverse(r.created));

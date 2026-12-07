@@ -634,6 +634,7 @@ fn cancel_move_state(state: &AppState) -> Result<()> {
 async fn prepare_trash(
     folder_id: i64,
     targets: Vec<trash::Target>,
+    video: Option<bool>,
     state: tauri::State<'_, Arc<AppState>>,
 ) -> Result<trash::Review> {
     let state = state.inner().clone();
@@ -644,7 +645,14 @@ async fn prepare_trash(
         state.trash_cancel.store(false, Ordering::SeqCst);
         let roots = state.allowed.lock().map_err(|_| "目录忙碌")?.clone();
         let c = state.catalog.lock().map_err(|_| "资料库忙碌")?;
-        let plan = trash::prepare(&c, &roots, folder_id, &targets, &state.trash_cancel)?;
+        let plan = trash::prepare(
+            &c,
+            &roots,
+            folder_id,
+            &targets,
+            video.unwrap_or(false),
+            &state.trash_cancel,
+        )?;
         let review = trash::review(&plan);
         *state.trash_plan.lock().map_err(|_| "核对忙碌")? = Some(plan);
         Ok(review)
@@ -690,11 +698,14 @@ fn cancel_trash(state: tauri::State<'_, Arc<AppState>>) -> Result<()> {
     Ok(())
 }
 #[tauri::command]
-async fn trash_history(state: tauri::State<'_, Arc<AppState>>) -> Result<Vec<trash::Report>> {
+async fn trash_history(
+    video: Option<bool>,
+    state: tauri::State<'_, Arc<AppState>>,
+) -> Result<Vec<trash::Report>> {
     let state = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _busy = ExportBusy::take(&state.move_busy)?;
-        trash::history(&state.data)
+        trash::history(&state.data, video.unwrap_or(false))
     })
     .await
     .map_err(|e| e.to_string())?

@@ -29,6 +29,8 @@ pub struct Row {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
+    #[serde(default)]
+    pub video: bool,
     pub id: String,
     pub created: u64,
     pub source_folder: i64,
@@ -57,6 +59,7 @@ pub fn prepare(
     _: &HashMap<i64, PathBuf>,
     _: i64,
     _: &[Target],
+    _: bool,
     _: &AtomicBool,
 ) -> Result<Plan> {
     Err("移到废纸篓目前仅支持 macOS；未删除任何文件".into())
@@ -77,6 +80,6 @@ pub fn run(
     Err("此平台不支持移到废纸篓".into())
 }
 #[cfg(not(target_os = "macos"))]
-pub fn history(_: &Path) -> Result<Vec<Report>> {
+pub fn history(_: &Path, _: bool) -> Result<Vec<Report>> {
     Ok(vec![])
 }

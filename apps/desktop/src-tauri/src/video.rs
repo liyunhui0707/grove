@@ -71,6 +71,41 @@ pub fn check_export(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+/// Only standalone recordings can be moved without a companion manifest.
+pub fn check_trash(path: &Path) -> Result<()> {
+    let basename = stem(path);
+    let filename = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_lowercase();
+    for entry in fs::read_dir(path.parent().ok_or("视频路径无效")?).map_err(|e| e.to_string())?
+    {
+        let sibling = entry.map_err(|e| e.to_string())?.path();
+        let key = stem(&sibling);
+        if key != basename && key != filename {
+            continue;
+        }
+        let ext = sibling
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        if ext == "xmp"
+            || (key == basename
+                && (matches!(
+                    ext.as_str(),
+                    "jpg" | "jpeg" | "png" | "webp" | "heif" | "heic"
+                ) || crate::resources::is_raw_extension(&ext)))
+        {
+            return Err("发现同名照片、RAW 或 XMP，请核对关联文件后再处理视频".into());
+        }
+    }
+    if crate::resources::movie_matches(path, None) {
+        return Err("视频含 Live Photo 配对标识，请保留关联的视频和照片".into());
+    }
+    Ok(())
+}
 fn authorized(state: &AppState, id: &str) -> Result<PathBuf> {
     let path = imaging::allowed_path(state, id)?;
     if !is_video(&path) {

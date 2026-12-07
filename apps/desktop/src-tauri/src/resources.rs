@@ -21,6 +21,12 @@ fn stem(path: &Path) -> String {
         .to_string_lossy()
         .to_lowercase()
 }
+pub(crate) fn is_raw_extension(ext: &str) -> bool {
+    [
+        "dng", "cr2", "cr3", "nef", "arw", "raf", "rw2", "orf", "pef", "srw",
+    ]
+    .contains(&ext)
+}
 pub fn directory(path: &Path) -> Result<HashMap<String, Companions>> {
     let mut result = HashMap::<String, Companions>::new();
     for entry in fs::read_dir(path).map_err(|_| "无法核对关联资源，请恢复目录或重新授权")?
@@ -39,10 +45,7 @@ pub fn directory(path: &Path) -> Result<HashMap<String, Companions>> {
             .to_string_lossy()
             .to_lowercase();
         let video = ["mov", "mp4", "m4v", "avi", "mkv", "webm", "3gp"].contains(&ext.as_str());
-        let raw = [
-            "dng", "cr2", "cr3", "nef", "arw", "raf", "rw2", "orf", "pef", "srw",
-        ]
-        .contains(&ext.as_str());
+        let raw = is_raw_extension(&ext);
         if video || raw {
             let group = result.entry(stem(&path)).or_default();
             group.videos += usize::from(video);
@@ -104,7 +107,7 @@ pub fn export_motion(photo: &Path) -> Result<Option<std::path::PathBuf>> {
             }
         }
     }
-    if movie_matches(&movie, id) {
+    if movie_matches(&movie, Some(id)) {
         Ok(Some(movie))
     } else {
         Err(ambiguous.into())
@@ -112,7 +115,7 @@ pub fn export_motion(photo: &Path) -> Result<Option<std::path::PathBuf>> {
 }
 
 #[cfg(target_os = "macos")]
-fn movie_matches(path: &Path, identifier: uuid::Uuid) -> bool {
+pub(crate) fn movie_matches(path: &Path, identifier: Option<uuid::Uuid>) -> bool {
     use std::{
         ffi::{CString, c_char},
         os::unix::ffi::OsStrExt,
@@ -123,11 +126,16 @@ fn movie_matches(path: &Path, identifier: uuid::Uuid) -> bool {
     let Ok(path) = CString::new(path.as_os_str().as_bytes()) else {
         return false;
     };
-    let id = CString::new(identifier.to_string()).expect("UUID has no NUL");
-    unsafe { grove_movie_matches(path.as_ptr(), id.as_ptr()) }
+    let id = identifier.map(|id| CString::new(id.to_string()).expect("UUID has no NUL"));
+    unsafe {
+        grove_movie_matches(
+            path.as_ptr(),
+            id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()),
+        )
+    }
 }
 #[cfg(not(target_os = "macos"))]
-fn movie_matches(_: &Path, _: uuid::Uuid) -> bool {
+pub(crate) fn movie_matches(_: &Path, _: Option<uuid::Uuid>) -> bool {
     false
 }
 

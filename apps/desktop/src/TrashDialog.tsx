@@ -18,13 +18,17 @@ const status = (value: string) =>
   })[value] ?? value;
 export function TrashDialog({
   folder,
+  video,
   assets,
   onClose,
 }: {
   folder: Folder;
+  video: boolean;
   assets: Asset[];
   onClose: (changed: boolean) => void;
 }) {
+  const medium = video ? '视频' : '照片';
+  const unit = video ? '段' : '张';
   const [selection] = useState(() => assets.map((a) => ({ ...a })));
   const [review, setReview] = useState<TrashReview | null>(null);
   const [report, setReport] = useState<TrashReport | null>(null);
@@ -41,11 +45,11 @@ export function TrashDialog({
     let stale = false;
     void (async () => {
       try {
-        const recent = await bridge.trashHistory();
+        const recent = await bridge.trashHistory(video);
         if (stale) return;
         setHistory(recent);
         if (selection.length) {
-          const result = await bridge.prepareTrash(folder.id, selection);
+          const result = await bridge.prepareTrash(folder.id, selection, video);
           if (!stale) {
             setReview(result);
             setReport(result.report);
@@ -61,7 +65,7 @@ export function TrashDialog({
       stale = true;
       void bridge.cancelTrash().catch(() => {});
     };
-  }, [folder.id, selection]);
+  }, [folder.id, selection, video]);
   const close = () => {
     if (!running) onClose(changed.current);
   };
@@ -78,7 +82,7 @@ export function TrashDialog({
       setError(String(e));
     } finally {
       try {
-        setHistory(await bridge.trashHistory());
+        setHistory(await bridge.trashHistory(video));
       } catch (e) {
         setError((prev) => prev || String(e));
       }
@@ -103,7 +107,9 @@ export function TrashDialog({
             <strong>{item.name}</strong>
             <span>{status(item.status)}</span>
           </div>
-          <small>{item.resources.length > 1 ? '含关联 XMP' : '仅照片，无关联 XMP'}</small>
+          <small>
+            {video ? '独立视频' : item.resources.length > 1 ? '含关联 XMP' : '仅照片，无关联 XMP'}
+          </small>
           {r.status !== 'ready' && (
             <details>
               <summary>文件结果与位置</summary>
@@ -164,18 +170,21 @@ export function TrashDialog({
           </button>
         </div>
         <p className="dialog-intro">
-          实际文件将离开原文件夹。每批最多 100 张，可从系统废纸篓找回。
+          实际文件将离开原文件夹。每批最多 100 {unit}，可从系统废纸篓找回。
         </p>
         {selection.length > 0 && (
           <div className="move-scope" role="status">
             <div className="move-scope-heading">
-              <strong>仅处理已选的 {selection.length} 张 0 分照片</strong>
+              <strong>
+                仅处理已选的 {selection.length} {unit} 0 分{medium}
+              </strong>
               <span>{preparing ? '正在核对文件…' : report ? status(report.status) : '未开始'}</span>
             </div>
             <span>来源：{folder.name}</span>
             {report && report.status !== 'ready' && (
               <p>
-                {report.completed} / {report.items.length} 张照片已完成（含关联 XMP）
+                {report.completed} / {report.items.length} {unit}
+                {medium}已完成{!video && '（含关联 XMP）'}
               </p>
             )}
           </div>
@@ -203,7 +212,7 @@ export function TrashDialog({
           )}
           {report && (
             <>
-              <DirectoryPath label="原照片文件夹" path={report.source} />
+              <DirectoryPath label={`原${medium}文件夹`} path={report.source} />
               {rows(report)}
               {report.message && (
                 <p className="trash-warning" role="alert">
@@ -213,18 +222,18 @@ export function TrashDialog({
             </>
           )}
           <p className="trash-recovery">
-            <ShieldCheck size={16} /> 可在 Finder 的废纸篓中找回文件。照片和 XMP
-            都需按清单原名放回原文件夹，再重新扫描。若原位置已有同名文件，请取消替换并先核对。
+            <ShieldCheck size={16} /> 可在 Finder
+            的废纸篓中找回文件。请将清单中的文件按原名放回原文件夹，再重新扫描。若原位置已有同名文件，请取消替换并先核对。
           </p>
           {history.length > 0 && (
             <details className="trash-history">
               <summary>最近操作记录（{history.length}）</summary>
-              <p>记录显示操作当时的结果。仅找回照片时，原有 XMP 仍需单独找回。</p>
+              <p>记录显示操作当时的结果。{!video && '仅找回照片时，原有 XMP 仍需单独找回。'}</p>
               {history.map((r) => (
                 <details key={r.id}>
                   <summary>
                     {new Date(r.created * 1000).toLocaleString('zh-CN')} · {r.completed}/
-                    {r.items.length} 张 · {status(r.status)}
+                    {r.items.length} {unit} · {status(r.status)}
                   </summary>
                   {r.message && <p role="alert">{r.message}</p>}
                   {rows(r)}
@@ -233,16 +242,16 @@ export function TrashDialog({
             </details>
           )}
           {!selection.length && !history.length && !error && (
-            <p>暂无记录。先在淘汰候选中选择照片，再移到废纸篓。</p>
+            <p>暂无记录。先在淘汰候选中选择{medium}，再移到废纸篓。</p>
           )}
         </div>
         <div className="move-actions">
           <button className="button subtle" onClick={close} disabled={running}>
-            {changed.current ? '完成并刷新照片' : '取消'}
+            {changed.current ? `完成并刷新${medium}` : '取消'}
           </button>
           {running ? (
             <button className="button subtle" disabled={stopping} onClick={() => void stop()}>
-              {stopping ? '等待当前照片处理完成…' : '停止后续处理'}
+              {stopping ? `等待当前${medium}处理完成…` : '停止后续处理'}
             </button>
           ) : (
             selection.length > 0 &&
@@ -253,7 +262,7 @@ export function TrashDialog({
                 onClick={() => void start()}
               >
                 <Trash2 size={16} />
-                确认移到废纸篓 · {selection.length} 张
+                确认移到废纸篓 · {selection.length} {unit}
               </button>
             )
           )}

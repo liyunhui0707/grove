@@ -55,6 +55,7 @@ fn prepare_scene(s: &Scene) -> Result<Plan> {
         &s.roots,
         s.folder,
         &s.targets,
+        false,
         &AtomicBool::new(false),
     )
 }
@@ -180,7 +181,7 @@ fn completed_groups_count_photos_not_sidecars_and_preserve_rating_rows() {
     .unwrap();
     assert_eq!((r.status.as_str(), r.completed), ("completed", 2));
     assert_eq!(r.items[0].resources.len(), 2);
-    assert_eq!(history(&s.data).unwrap()[0].completed, 2);
+    assert_eq!(history(&s.data, false).unwrap()[0].completed, 2);
     for t in &s.targets {
         assert_eq!(s.c.location(&t.id).unwrap().2, 1);
     }
@@ -407,7 +408,7 @@ fn interrupted_request_history_does_not_claim_success_or_retry() {
     r.items[0].resources[0].status = "requesting".into();
     let d = journal(&s.data).unwrap().create(&r.id).unwrap();
     record(&d, &mut 0, &r).unwrap();
-    let h = history(&s.data).unwrap();
+    let h = history(&s.data, false).unwrap();
     assert_eq!(h[0].status, "interrupted");
     assert_eq!(h[0].completed, 0);
     assert_eq!(h[0].items[0].resources[0].status, "requesting");
@@ -601,4 +602,94 @@ fn finder_restores_generated_pair_and_catalog_occurrence() {
             assert_eq!(rating, 0);
         }
     }
+}
+
+#[test]
+fn video_plan_rechecks_rating_medium_and_companions_before_moving() {
+    let s = scene(&[Some(0)], false);
+    let path = s.root.join("clip.mp4");
+    fs::write(&path, b"generated video fixture").unwrap();
+    let (id, _, _) =
+        s.c.upsert(s.folder, &path, &imaging::identity(&path).unwrap(), None)
+            .unwrap();
+    let cancel = AtomicBool::new(false);
+    let plan = |revision| {
+        prepare(
+            &s.c,
+            &s.roots,
+            s.folder,
+            &[Target {
+                id: id.clone(),
+                revision,
+            }],
+            true,
+            &cancel,
+        )
+    };
+    assert!(plan(0).is_err());
+    assert!(prepare(&s.c, &s.roots, s.folder, &s.targets, true, &cancel).is_err());
+    s.c.db
+        .execute("UPDATE assets SET rating=0,revision=1 WHERE id=?1", [&id])
+        .unwrap();
+    let ready = plan(1).unwrap();
+    assert!(ready.report.video);
+    let companion = s.root.join("CLIP.HEIC");
+    fs::write(&companion, b"generated still").unwrap();
+    assert!(plan(1).is_err());
+    assert!(execute(&s.c, &s.roots, ready, &s.data, &cancel, |_| {}, no_trash).is_err());
+    fs::rename(companion, s.root.join("other.HEIC")).unwrap();
+    for ext in ["DNG", "xmp", "mp4.XMP"] {
+        let sidecar = path.with_extension(ext);
+        fs::write(&sidecar, b"fixture").unwrap();
+        assert!(plan(1).is_err(), "{ext}");
+        fs::rename(sidecar, s.data.join(ext)).unwrap();
+    }
+    assert!(plan(1).is_ok());
+}
+
+#[test]
+#[ignore = "Uses the system Trash only for a generated independent MP4"]
+fn native_generated_video_trash_and_restore() {
+    assert_eq!(std::env::var("MG_RUN_TRASH_QA").as_deref(), Ok("1"));
+    let mut s = scene(&[], false);
+    crate::demo::generate_video(&s.root).unwrap();
+    let path = s.root.join("山海日出.mp4");
+    let key = imaging::identity(&path).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let (id, _, _) = s.c.upsert(s.folder, &path, &key, None).unwrap();
+    s.c.rate(std::slice::from_ref(&id), Some(0)).unwrap();
+    let cancel = AtomicBool::new(false);
+    let plan = prepare(
+        &s.c,
+        &s.roots,
+        s.folder,
+        &[Target {
+            id: id.clone(),
+            revision: 1,
+        }],
+        true,
+        &cancel,
+    )
+    .unwrap();
+    let r = run(&s.c, &s.roots, plan, &s.data, &cancel, |_| {}).unwrap();
+    assert_eq!(r.completed, 1, "{:?}", r.message);
+    assert_eq!(r.items[0].resources.len(), 1);
+    let dest = Path::new(r.items[0].resources[0].destination.as_deref().unwrap());
+    assert!(!path.exists());
+    assert_eq!(fs::read(dest).unwrap(), bytes);
+    rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        dest,
+        rustix::fs::CWD,
+        &path,
+        rustix::fs::RenameFlags::NOREPLACE,
+    )
+    .unwrap();
+    assert_eq!(
+        s.c.upsert(s.folder, &path, &imaging::identity(&path).unwrap(), None)
+            .unwrap(),
+        (id, Some(0), 1)
+    );
+    assert_eq!(history(&s.data, true).unwrap()[0].id, r.id);
+    assert!(history(&s.data, false).unwrap().is_empty());
 }

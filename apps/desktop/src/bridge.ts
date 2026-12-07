@@ -202,9 +202,10 @@ export const bridge = {
       executable: string;
       startup?: { ready: boolean; stage: string; recorded: boolean } | null;
     }>('application_info'),
-  prepareTrash: (folderId: number, assets: Asset[]) =>
+  prepareTrash: (folderId: number, assets: Asset[], video: boolean) =>
     invoke<TrashReview>('prepare_trash', {
       folderId,
+      video,
       targets: assets.map(({ id, revision }) => ({ id, revision })),
     }),
   async confirmTrash(token: string, onEvent: (report: TrashReport) => void) {
@@ -213,7 +214,7 @@ export const bridge = {
     return invoke<TrashReport>('confirm_trash', { token, onEvent: channel });
   },
   cancelTrash: () => invoke<void>('cancel_trash'),
-  trashHistory: () => invoke<TrashReport[]>('trash_history'),
+  trashHistory: (video: boolean) => invoke<TrashReport[]>('trash_history', { video }),
   moveHistory: () => invoke<MoveReport[]>('move_history'),
   chooseMove: (
     folderId: number | null,
